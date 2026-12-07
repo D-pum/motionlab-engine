@@ -4,8 +4,7 @@
 import { chromium } from 'playwright-core';
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 import { serve, pageURL } from './serve.mjs';
-import { createRequire } from 'module';
-import { EXE, ARGS, warnIfSoftwareGL, WATCH_GL_LOST, GL_LOST_HELP, glLost } from './browser.mjs';
+import { launchBrowser, observeContexts, verifyRenderer, WATCH_GL_LOST, GL_LOST_HELP, glLost } from './browser.mjs';
 export { GL_LOST_HELP, glLost };
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let srv = null;
@@ -17,6 +16,8 @@ export function requireDemo(dir) {
 }
 // --size WxH (default 1920x1080): removes the pair from args and returns { w, h }. Width and height must be even (an H.264 yuv420p requirement), 16–8192
 export function takeSize(args) {
+  const software = args.indexOf('--software');
+  if (software >= 0) args.splice(software, 1);
   const i = args.indexOf('--size'); if (i < 0) return { w: 1920, h: 1080 };
   const v = args.splice(i, 2)[1] || '', m = /^(\d+)x(\d+)$/.exec(v), w = m && +m[1], h = m && +m[2];
   if (!m || [w, h].some(n => n < 16 || n > 8192 || n % 2)) { console.error(`bad --size "${v}": use WxH with even numbers from 16 to 8192, e.g. 1080x1920`); process.exit(2); }
@@ -28,18 +29,7 @@ const FATAL = new Set(['script', 'document']);   // things the page must have; m
 export async function openDemo(dir, { w = 1920, h = 1080, q = '', warnings = false, gl = true } = {}) {
   requireDemo(dir);
   const { port } = await server();
-  let browser;
-  try { browser = await chromium.launch({ executablePath: EXE, args: ARGS }); }
-  catch (e) {   // playwright's own advice (npx playwright install) fetches the browser of another playwright version
-    if (!EXE && /Executable doesn't exist|playwright install/i.test(String(e.message))) {
-      const v = createRequire(import.meta.url)('playwright-core/package.json').version;
-      console.error(`the headless browser for playwright-core ${v} is not installed. From the library root run\n` +
-        `  sh plugin/skills/lemo-opuscar/scripts/setup.sh deps\n  (or: node node_modules/playwright-core/cli.js install chromium-headless-shell; not npx playwright install,\n` +
-        `  which installs the browser of another playwright version). Or point PLAYWRIGHT_CHROME at a chrome-headless-shell.`);
-      process.exit(1);
-    }
-    throw e;
-  }
+  const browser = await launchBrowser(chromium);
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await page.addInitScript(WATCH_GL_LOST);
   const log = [];   // recent errors, printed together if READY is slow to arrive
@@ -72,6 +62,7 @@ export async function openDemo(dir, { w = 1920, h = 1080, q = '', warnings = fal
     } else note(`[page] optional file missing: ${u} (${r.status()}, requested by ${type === 'fetch' || type === 'xhr' ? 'fetch/xhr' : type}; fine if the page has a fallback)`);
   });
   page.on('requestfailed', r => { if (!/favicon/.test(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED') note(`[page] request failed ${r.url()} (${r.failure()?.errorText})`); });
+  await observeContexts(page, true);
   await page.goto(pageURL(ROOT, port, dir) + (q ? '?' + q : ''));
   const hint = setTimeout(() => {
     console.error(`still waiting for window.READY after 20 s. The page has to set window.READY = true once fonts and images are loaded.\n` +
@@ -87,7 +78,7 @@ export async function openDemo(dir, { w = 1920, h = 1080, q = '', warnings = fal
     console.error(`the WebGL context (${lost}) was lost before the first frame: ${GL_LOST_HELP}`);
     process.exit(1);
   }
-  await warnIfSoftwareGL(page);
+  if (gl) await verifyRenderer(page);
   return { browser, page };
 }
 export function closeServer() { if (srv) srv.server.close(); }

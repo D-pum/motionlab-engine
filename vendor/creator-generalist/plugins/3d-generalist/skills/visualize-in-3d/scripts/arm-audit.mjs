@@ -1,13 +1,15 @@
 // Walks the whole film without capturing a picture and lists where a visible arm passes what a human arm can do.
 //   node tools/arm_audit.mjs [fromStorySeconds] [toStorySeconds] [framesPerSecond]      (needs the dev server on 5441)
 // Same measure as the render's arm limit check in tools/film.mjs, but it finds every fault instead of stopping at the first.
+import { launchBrowser, observeContexts, verifyRenderer } from '../../../../../../../workflows/viz3d/browser.mjs';
 import { chromium } from 'playwright'
 
 
 const STORY_MINUS_OUTPUT = 5
-const fromStory = Number(process.argv[2] ?? 18)
-const toStory = Number(process.argv[3] ?? 269.2)
-const framesPerSecond = Number(process.argv[4] ?? 6)
+const positional = process.argv.filter(arg => arg !== '--software')
+const fromStory = Number(positional[2] ?? 18)
+const toStory = Number(positional[3] ?? 269.2)
+const framesPerSecond = Number(positional[4] ?? 6)
 
 function virtualClock() {
   let now = 0
@@ -29,10 +31,12 @@ function virtualClock() {
   }
 }
 
-const browser = await chromium.launch({ headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
+const browser = await launchBrowser(chromium, { headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
 const page = await browser.newPage({ viewport: { width: 320, height: 180 } })
 await page.addInitScript(virtualClock)
+await observeContexts(page, false);
 await page.goto('http://localhost:5441/film.html', { timeout: 120000 })
+await verifyRenderer(page);
 await page.waitForSelector('canvas')
 const advance = (milliseconds) => page.evaluate((amount) => window.advanceVirtualFrame(amount), milliseconds)
 for (let attempt = 0; attempt < 600 && !(await page.evaluate(() => window.film?.ready)); attempt++) {

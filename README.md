@@ -2,7 +2,11 @@
 
 Unified source backup of the current MotionLab production system, captured 19 November 2026. The production engine is Reconquista Viz3D: a local Three.js runtime, a seekable Chromium stage, native WebCodecs H.264 capture and FFmpeg audio muxing.
 
-Start with [AGENTS.md](AGENTS.md), [Director notes](docs/DIRECTOR-NOTES.md), [sources](SOURCES.md), and [the renderer workflow](workflows/viz3d/README.md). The four approved formats live in `formats/`. The user supplies narration and captions; produce neither automatically.
+Start a film with a one-sentence brief. For a later checkpoint, send the approval or requested change. [Production instructions and templates](AGENTS.md)
+
+**Start:** “Make a narrated mechanical explainer about how a bicycle freewheel lets the rider coast.”
+
+**Later:** “Gate 0 approved. Use the attached voice.wav.” Or request a revision: “Hold the cut until the pawl clicks, then send the revised preview.”
 
 ## Restore on Windows
 
@@ -17,13 +21,7 @@ python -m venv .venv
 .venv/Scripts/python.exe workflows/viz3d/render.py --help
 ```
 
-For a new film, create an ignored `productions/<slug>/` folder. Copy `templates/stage.html` to its `index.html` as a technical starting point, change its script path to `../../workflows/viz3d/viz3d.js`, and build an original scene. The template is a renderer contract demonstration, not a creative production template. Supply the finished SFX/audio mix at time zero, then run:
-
-```powershell
-.venv/Scripts/python.exe workflows/viz3d/render.py productions/FILM/index.html --audio productions/FILM/mix.wav --duration SECONDS --output productions/FILM/master.mp4
-```
-
-Use `--fps`, `--start` and `--end` when needed. Default export is 1080×1920 at 60 fps. Runtime, edit, assets, sound and direction come from each new brief.
+For stage setup, audit commands and export, use the [Viz3D workflow](workflows/viz3d/README.md).
 
 ## Included system
 

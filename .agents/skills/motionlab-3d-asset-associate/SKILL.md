@@ -1,18 +1,12 @@
 ---
 name: motionlab-3d-asset-associate
-description: Build a custom, animation-ready GLB with Blender Python or Sand3D when a MotionLab shot needs an original model.
+description: Author and review animation-ready custom GLBs for MotionLab shots.
 ---
 
 # 3D Asset Associate
 
-Use the user's direct art direction when supplied. Otherwise work from the Director's shot brief, including the camera distance, visible silhouette and movement the asset must support. Invoke this role only for a shot that needs a custom asset.
+Read the assigned shot and asset entries in the production plan. Follow the [Gate 0 hero and finish requirements](../../../AGENTS.md). Use Sand3D for every medium/close-up hero. Blender Python can support organic sculpting and posing in the authoring process. Reuse the project-local interpreter. [Setup and file-stage packaging](../../../workflows/sand3d/README.md)
 
-Choose Blender Python for characters, organic forms, expressive faces, posed contact and detailed visible surfaces. Use Sand3D when its assembly operations help construct mechanical parts. Follow explicit user tool choices. Both tools are optional asset authors on the existing Viz3D timeline.
+Keep editable Python and the self-contained export together under `assets/<asset>/`. Name moving parts and put pivots on their physical axes. Document dimensions, forward direction and animated nodes in the builder. Export in meters, glTF Y up. On import register the hero under its plan key and run the load-time bounds check. Check actual articulation and ground contact at the planned camera distance.
 
-The verified Windows environment is tools/sand3d/.venv/Scripts/python.exe, with bpy 5.2.4 and Sand3D 1.6.3. Run Blender scripts headlessly with that interpreter and export using bpy.ops.export_scene.gltf. It also runs Sand3D scripts.
-
-Hand off the editable Python script and self-contained GLB together in `productions/<film>/assets/<asset>/`. Give moving parts stable names and local pivots on their physical axes. Document the model's real dimensions, forward direction and animated node names in the script. Export in metres with glTF Y up.
-
-Load the GLB with the bundled Viz3D loader. Check scale, orientation and the requested articulation in the shot, then return the asset directly to the Director. Setup and file-stage loading are in [the Sand3D workflow](../../../workflows/sand3d/README.md).
-
-Review the asset at the final shot distance. Resolve silhouette, hand and foot contact, ground contact, visible hardware, materials and face readability before handoff. A successful export and articulation check also requires a separate visual review for production readiness.
+Inspect the builder, stage registration and bounds summary when a check fails. The browser consumes the binary GLB and its generated wrapper. Hand off source paths, measured bounds and look-dev stills through the current checkpoint report.

@@ -1,6 +1,6 @@
 # Custom GLB assets for Viz3D
 
-The [3D Asset Associate](../../.agents/skills/motionlab-3d-asset-associate/SKILL.md) builds an asset when a shot calls for it. The production stage uses the exported model with the existing `Viz3D.GLTFLoader`. Sand3D runs only at authoring time.
+Use the [3D Asset Associate](../../.agents/skills/motionlab-3d-asset-associate/SKILL.md) for the build and handoff. The shared stage loads exported models with `Viz3D.GLTFLoader`. Sand3D runs at authoring time.
 
 ## Install on Windows x64
 
@@ -31,7 +31,7 @@ tools/sand3d/.venv/Scripts/python.exe productions/FILM/assets/tractor/tractor.py
 .venv/Scripts/python.exe workflows/sand3d/embed_glb.py productions/FILM/assets/tractor/tractor.glb
 ```
 
-Load the generated script after `viz3d.js`. Give each asset script its own element ID. In the stage's async setup, add the loaded scene and resolve the named animation nodes before setting `OPENER.ready` to true.
+For review or debugging, inspect the editable builder, load code and meter-bounds summary. Keep the generated `.glb.js` payload out of searches and chat. Load the generated script after `viz3d.js`. Give each asset script its own element ID. In the stage's async setup, add the loaded scene and resolve the named animation nodes before setting `OPENER.ready` to true.
 
 ```html
 <script id="tractor-glb" src="assets/tractor/tractor.glb.js"></script>

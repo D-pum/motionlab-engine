@@ -1,4 +1,4 @@
-"""Mix stereo sample cues, mechanical DSP and optional sidechain-prioritized voice."""
+"""Mix stereo sample cues, mechanical DSP and optional voice-first narration."""
 import argparse
 from functools import lru_cache
 import hashlib
@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import wave
 
@@ -14,7 +15,13 @@ import numpy as np
 
 RATE = 48000
 LIBRARY = Path(__file__).resolve().parents[1] / "assets" / "sfx"
-MASTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
+BED_TARGET_LUFS = -43.0
+BED_MAX_TP_DBFS = -22.0
+VOICE_TARGET_LUFS = -16.0
+VOICE_MAX_TP_DBFS = -1.5
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflows" / "viz3d"))
+from audit_audio import check_audio, measure_ebur128  # noqa: E402
 
 @lru_cache(maxsize=24)
 def sample(name):
@@ -99,7 +106,7 @@ def synth(event,t):
         raise ValueError(f"Unknown effect {kind}")
     return np.column_stack((signal,signal))
 
-def mix(folder,duration,voice=None):
+def mix(folder, duration, voice=None, out_wav=None):
     track=np.zeros((round(duration*RATE),2),np.float32)
     for e in json.loads((folder/"sfx_events.json").read_text(encoding="utf-8-sig")):
         start=round(e["time"]*RATE)
@@ -121,41 +128,72 @@ def mix(folder,duration,voice=None):
         with wave.open(str(fx),"wb") as out:
             out.setparams((2,2,RATE,0,"NONE",""))
             out.writeframes((track*(29490/max(1,np.abs(track).max()))).astype("<i2").tobytes())
-        inputs=["ffmpeg","-hide_banner","-nostats","-y","-i",str(fx)]
-        graph="[0:a]"
-        if voice:
-            inputs+=["-i",str(voice)]
-            graph=("[1:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=65,"
-                   "apad,atrim=end_sample="+str(len(track))+",asplit[v][key];"
-                   "[0:a]volume=0.65[fx];[fx][key]sidechaincompress=threshold=0.025:"
-                   "ratio=7:attack=8:release=220[duck];[duck][v]amix=inputs=2:normalize=0,")
-        measure=subprocess.run(inputs+["-filter_complex",graph+MASTER+":print_format=json",
-                           "-f","null","-"],capture_output=True,text=True,check=True)
-        stats=json.loads(re.findall(r'\{[^{}]+\}',measure.stderr)[-1])
-        params=dict(measured_I="input_i",measured_TP="input_tp",measured_LRA="input_lra",
-                    measured_thresh="input_thresh",offset="target_offset")
-        norm=MASTER
-        if all(math.isfinite(float(stats[k])) for k in params.values()):
-            norm+=":linear=true"+"".join(f":{key}={stats[val]}" for key,val in params.items())
-        output=Path(tmp)/"master.wav"
-        subprocess.run(inputs+["-v","error","-filter_complex",graph+norm+",aresample=48000,apad,atrim=end_sample="+str(len(track)),
-                               "-c:a","pcm_s24le",str(output)],check=True)
-        # Gated mechanical pulses can miss the target in dynamic loudnorm mode.
-        # Measure the actual PCM and leave headroom for AAC reconstruction peaks.
-        for attempt in range(3):
-            check=subprocess.run(["ffmpeg","-hide_banner","-nostats","-i",str(output),
-                "-af",MASTER+":print_format=json","-f","null","-"],
-                capture_output=True,text=True,check=True)
-            reading=json.loads(re.findall(r'\{[^{}]+\}',check.stderr)[-1])
-            error=-14-float(reading["input_i"])
-            if not math.isfinite(error) or (abs(error)<.09 and float(reading["input_tp"])<=-1.95):
-                break
-            adjusted=Path(tmp)/f"trim{attempt}.wav"
-            subprocess.run(["ffmpeg","-v","error","-i",str(output),"-af",
-                f"volume={error}dB,aresample=192000,alimiter=limit=0.79:level=0:latency=1,aresample=48000,apad,atrim=end_sample={len(track)}",
-                "-c:a","pcm_s24le",str(adjusted)],check=True)
-            output=adjusted
-        output.replace(folder/"audio_mix.wav")
+
+        # Step 1: Always calibrate standalone SFX/ambience bed to -43.0 LUFS with True Peak <= -22.0 dBFS.
+        bed_stats = measure_ebur128(fx)
+        bed_gain_db = BED_TARGET_LUFS - bed_stats["integrated_lufs"] if math.isfinite(bed_stats["integrated_lufs"]) else -20.0
+        bed_wav = Path(tmp) / "sfx_bed.wav"
+        bed_limit = 10 ** (BED_MAX_TP_DBFS / 20.0)
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", str(fx), "-af",
+            f"volume={bed_gain_db:.2f}dB,aresample=192000,alimiter=limit={bed_limit:.6f}:level=0:latency=1,"
+            f"aresample=48000,apad,atrim=end_sample={len(track)}",
+            "-c:a", "pcm_s24le", str(bed_wav),
+        ], check=True)
+        bed_ok, bed_report = check_audio(bed_wav, "bed")
+        if not bed_ok:
+            # One precision trim pass if limiter pulled integrated LUFS slightly off -43.0
+            trim_db = BED_TARGET_LUFS - bed_report["integrated_lufs"]
+            if math.isfinite(bed_report["integrated_lufs"]):
+                bed_wav2 = Path(tmp) / "sfx_bed_trim.wav"
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-y", "-i", str(bed_wav), "-af",
+                    f"volume={trim_db:.2f}dB,aresample=192000,alimiter=limit={bed_limit:.6f}:level=0:latency=1,"
+                    f"aresample=48000,apad,atrim=end_sample={len(track)}",
+                    "-c:a", "pcm_s24le", str(bed_wav2),
+                ], check=True)
+                bed_wav = bed_wav2
+                bed_ok, bed_report = check_audio(bed_wav, "bed")
+        print(
+            f"SFX Bed Audit: I={bed_report['integrated_lufs']:.2f} LUFS, "
+            f"TP={bed_report['true_peak_dbfs']:.2f} dBFS ({'PASS' if bed_ok else 'FAIL'})",
+            flush=True,
+        )
+        if not bed_ok:
+            raise RuntimeError(f"SFX bed failed loudness audit: {bed_report['failures']}")
+
+        if not voice:
+            bed_wav.replace(out_wav or (folder / "audio_mix.wav"))
+            return
+
+        # Step 2: Voice-first combined mix (narration anchored around -16.0 LUFS over the -43 LUFS SFX bed).
+        norm_voice = Path(tmp) / "voice_16.wav"
+        voice_filter = (
+            f"aresample=48000,aformat=channel_layouts=stereo,highpass=f=65,"
+            f"apad,atrim=end_sample={len(track)},"
+            f"loudnorm=I={VOICE_TARGET_LUFS}:TP={VOICE_MAX_TP_DBFS}:LRA=9"
+        )
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", str(voice), "-af", voice_filter,
+            "-c:a", "pcm_s24le", str(norm_voice),
+        ], check=True)
+
+        combined = Path(tmp) / "master.wav"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", str(bed_wav), "-i", str(norm_voice),
+            "-filter_complex",
+            f"[0:a][1:a]amix=inputs=2:normalize=0,aresample=48000,apad,atrim=end_sample={len(track)}",
+            "-c:a", "pcm_s24le", str(combined),
+        ], check=True)
+        mix_ok, mix_report = check_audio(combined, "voice_mix")
+        print(
+            f"Voice+SFX Mix Audit: I={mix_report['integrated_lufs']:.2f} LUFS, "
+            f"TP={mix_report['true_peak_dbfs']:.2f} dBFS ({'PASS' if mix_ok else 'FAIL'})",
+            flush=True,
+        )
+        if not mix_ok:
+            raise RuntimeError(f"Combined voice+SFX mix failed loudness audit: {mix_report['failures']}")
+        combined.replace(out_wav or (folder / "audio_mix.wav"))
 
 def packets(path):
     result=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_packets",
@@ -182,10 +220,17 @@ if __name__=="__main__":
     p.add_argument("folder",type=Path)
     p.add_argument("--duration",type=float)
     p.add_argument("--voice",type=Path)
+    p.add_argument("--out-wav",type=Path,help="Output WAV path (defaults to <folder>/audio_mix.wav)")
     p.add_argument("--remux",action="store_true")
     p.add_argument("--output",type=Path,help="Write a separate remuxed MP4, preserving preview_sfx.mp4")
     a=p.parse_args()
-    duration=a.duration if a.duration is not None else json.loads((a.folder/"production-plan.json").read_text(encoding="utf8"))["duration"]
-    mix(a.folder,duration,a.voice)
+    if a.duration is not None:
+        duration = a.duration
+    else:
+        plan = json.loads((a.folder / "production-plan.json").read_text(encoding="utf-8-sig"))
+        duration = plan.get("output", {}).get("duration_s") or plan.get("duration_s") or plan.get("duration")
+        if duration is None:
+            p.error("Provide --duration or set output.duration_s in production-plan.json")
+    mix(a.folder,float(duration),a.voice,a.out_wav)
     if a.remux or a.output:
         remux(a.folder,a.output)

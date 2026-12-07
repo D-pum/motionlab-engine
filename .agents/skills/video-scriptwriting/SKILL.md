@@ -16,9 +16,11 @@ Use the brief, approved title or thumbnail promise, research, and any available 
 
 ## Hand off to production
 
-Use the project's existing format when available. For a full script without an established format, give each beat a heading with an optional estimated time range, followed by exact spoken lines and any relevant visual, on-screen text, or sound cues. Clearly distinguish voiceover from directions so narration can be copied into a recording or text-to-speech tool. Describe what an editor needs to show and call out when a cue requires footage or assets whose availability is uncertain.
+Use the project's existing format when available. For a full script without an established format, give each beat a heading with an optional estimated time range, followed by exact spoken lines and any relevant visual, on-screen text, or sound cues. For MotionLab, put the exact spoken lines and timed cues in the episode plan and link them for the user to record. Describe what an editor needs to show and call out when a cue requires footage or assets whose availability is uncertain.
 
-For Shorts, establish the premise quickly and focus the script on one central development and payoff. For longer videos, give each section a clear purpose and use only as much setup as the viewer needs. ## Hooks, engagement, and calls to action
+For Shorts, establish the premise quickly and focus the script on one central development and payoff. For longer videos, give each section a clear purpose and use only as much setup as the viewer needs.
+
+## Hooks, engagement, and calls to action
 
 For MotionLab viral and promotional openings, default to the creator's **context → lean → snap** approach when it fits:
 

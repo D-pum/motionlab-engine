@@ -1,0 +1,3 @@
+# Generated browser payloads. Use the model builder and stage source for inspection.
+*.glb.js
+/workflows/viz3d/viz3d.js

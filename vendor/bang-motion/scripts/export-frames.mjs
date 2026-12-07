@@ -14,6 +14,7 @@
      ffmpeg -framerate 60 -i frames/f%05d.png -c:v libx264 -pix_fmt yuv420p -crf 16 opener.mp4
    ========================================================= */
 
+import { browserFlags, observeContexts, verifyRenderer } from '../../../workflows/viz3d/browser.mjs';
 import puppeteer from 'puppeteer';
 import { mkdir } from 'node:fs/promises';
 
@@ -26,11 +27,13 @@ await mkdir(OUT, { recursive: true });
 
 const browser = await puppeteer.launch({
   headless: 'new',
-  args: ['--enable-gpu', '--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist'],
+  args: browserFlags(['--enable-gpu', '--use-gl=angle', '--enable-webgl', '--ignore-gpu-blocklist']),
 });
 const page = await browser.newPage();
 await page.setViewport({ width: 1920, height: 1080, deviceScaleFactor: SCALE });
+await observeContexts(page, true);
 await page.goto(URL, { waitUntil: 'networkidle0' });
+await verifyRenderer(page);
 
 // tunggu sampai modul selesai dimuat dan timeline terpasang
 await page.waitForFunction('window.OPENER && window.OPENER.ready && (!window.OPENER.clipsReady || window.OPENER.clipsReady())', { timeout: 120000 });

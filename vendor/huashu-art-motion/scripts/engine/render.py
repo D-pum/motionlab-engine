@@ -15,6 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import spec_assets
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "workflows" / "viz3d"))
+from _browser import launch_browser, observe_contexts, verify_renderer
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', help='输出文件（--audit 时可不写）')
@@ -32,6 +34,7 @@ ap.add_argument('--alpha', action='store_true', help='--spec 时出 ProRes 4444 
 ap.add_argument('--width', type=int, help='整片模式的画布宽（竖屏 1080）；--spec 时宽高从 spec 读，写了这个会覆盖 spec')
 ap.add_argument('--height', type=int, help='整片模式的画布高（竖屏 1920）')
 ap.add_argument('--audit', nargs='?', const='-', help='版面审计（只配 --spec）：不出视频，每 0.25 秒采一帧，记录主画布上每次 fillText 的位置/字号/透明度，查出界、字太小、文字互相压；可跟一个 JSON 输出路径')
+ap.add_argument("--software", action="store_true")
 a = ap.parse_args()
 if not a.out and not a.audit: ap.error('--out 必填（除非 --audit）')
 
@@ -90,8 +93,9 @@ port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 with sync_playwright() as p:
-    b = p.chromium.launch(args=['--disable-web-security', '--enable-gpu-rasterization', '--ignore-gpu-blocklist'])
+    b = launch_browser(p, a.software, ['--disable-web-security', '--enable-gpu-rasterization', '--ignore-gpu-blocklist'])
     pg = b.new_page(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
+    observe_contexts(pg)
     errors = []
     def on_console(m):
         if m.type in ('error', 'warning'): print('[page]', m.text)
@@ -109,6 +113,7 @@ with sync_playwright() as p:
             pg.set_viewport_size({'width': a.width, 'height': a.height})
         pg.goto(f'http://127.0.0.1:{port}/index.html?render=1' + (f'&film={a.film}' if a.film else '') + (f'&w={a.width}&h={a.height}' if a.width else ''))
     pg.wait_for_function('window.__ready === true || !!window.__bootFailed', timeout=120000)
+    verify_renderer(pg, a.software)
     bf = pg.evaluate('window.__bootFailed || null')
     if bf: raise SystemExit('场景加载失败，拒绝渲染：\n' + bf)
     if a.t1 is None: a.t1 = pg.evaluate('window.__total')

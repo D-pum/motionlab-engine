@@ -1,6 +1,7 @@
 // Renders frames of the pixel splat scenes in headless Chrome on the GPU.
 // Usage: node render.mjs <plan.mjs> <output folder>   (run from the folder that holds this file and node_modules)
 // The plan module exports `frames`: an array of { file, scene, spacing, options } (options go to window.renderFrame).
+import { launchBrowser, observeContexts, verifyRenderer } from '../../../../../../../workflows/viz3d/browser.mjs';
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
@@ -8,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
 const projectRoot = import.meta.dirname;
-const [planPath, outputFolder] = process.argv.slice(2);
+const [planPath, outputFolder] = process.argv.slice(2).filter(arg => arg !== '--software');
 const { frames } = await import(pathToFileURL(resolve(planPath)).href);
 await mkdir(outputFolder, { recursive: true });
 
@@ -30,14 +31,16 @@ await new Promise(done => server.listen(0, '127.0.0.1', done));
 const platformArgs = process.platform === 'win32'
   ? ['--use-angle=d3d11']
   : ['--use-angle=vulkan', '--enable-features=Vulkan', '--no-sandbox'];
-const browser = await chromium.launch({
+const browser = await launchBrowser(chromium, {
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
   args: [...platformArgs, '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'],
 });
 const page = await browser.newPage({ viewport: { width: 1200, height: 1200 } });
 page.on('pageerror', error => console.error('page error:', error.message));
 page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
+await observeContexts(page, true);
 await page.goto(`http://127.0.0.1:${server.address().port}/`);
+await verifyRenderer(page);
 await page.waitForFunction(() => window.pageReady === true);
 
 const started = Date.now();

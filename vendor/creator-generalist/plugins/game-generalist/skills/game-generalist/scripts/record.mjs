@@ -7,6 +7,7 @@
  * both tracks are trimmed to start just after the marker.
  */
 
+import { launchBrowser, observeContexts, verifyRenderer } from '../../../../../../../workflows/viz3d/browser.mjs';
 import { parseArgs } from "node:util";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -333,9 +334,9 @@ function findMarkerFlash({ videoPath }) {
 
 async function captureFiles(chromium, workFolder, botAct) {
   const launchArguments = values.software
-    ? ["--use-gl=swiftshader", "--mute-audio", "--autoplay-policy=no-user-gesture-required"]
+    ? ["--mute-audio", "--autoplay-policy=no-user-gesture-required"]
     : ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio", "--autoplay-policy=no-user-gesture-required"];
-  const browser = await chromium.launch({ headless: true, args: launchArguments });
+  const browser = await launchBrowser(chromium, { headless: true, args: launchArguments });
   const context = await browser.newContext({
     viewport: { width: videoWidth, height: videoHeight },
     recordVideo: { dir: workFolder, size: { width: videoWidth, height: videoHeight } },
@@ -343,7 +344,9 @@ async function captureFiles(chromium, workFolder, botAct) {
   await context.addInitScript({ content: buildRecorderInitScript() });
   const page = await context.newPage();
   const builtUrl = buildTargetUrl(positionals[0]);
+  await observeContexts(page, false);
   await page.goto(values.autostart ? addAutostartParameter(builtUrl) : builtUrl, { waitUntil: "load" });
+  await verifyRenderer(page);
   await page.evaluate(() => window.__recorderApi.start());
   await sleep(SETTLE_BEFORE_MARKER_MS);
   await page.evaluate(([flashMs, beepMs]) => window.__recorderApi.marker(flashMs, beepMs), [MARKER_FLASH_MS, MARKER_BEEP_MS]);

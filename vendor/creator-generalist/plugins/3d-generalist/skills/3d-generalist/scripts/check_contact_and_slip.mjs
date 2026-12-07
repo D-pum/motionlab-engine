@@ -16,12 +16,13 @@
  * Usage: node check_contact_and_slip.mjs <url> <durationSec> [fps=30]
  */
 
+import { launchBrowser, observeContexts, verifyRenderer } from '../../../../../../../workflows/viz3d/browser.mjs';
 import { parseArgs } from "node:util";
 
 const USAGE = "Usage: node check_contact_and_slip.mjs <url> <durationSec> [fps=30]";
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { help: { type: "boolean", short: "h" } },
+  options: { software: {type: "boolean"}, help: { type: "boolean", short: "h" } },
 });
 
 if (values.help) {
@@ -52,9 +53,11 @@ async function loadChromium() {
   }
 }
 const chromium = await loadChromium();
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser(chromium, { headless: true });
 const page = await browser.newPage();
+await observeContexts(page, false);
 await page.goto(url, { waitUntil: "networkidle" });
+await verifyRenderer(page);
 
 const samples = [];
 for (let f = 0; f <= totalFrames; f++) {

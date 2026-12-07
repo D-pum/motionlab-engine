@@ -42,11 +42,14 @@ import spec_assets
 import numpy as np
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "workflows" / "viz3d"))
+from _browser import launch_browser, observe_contexts, verify_renderer
 
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument('--project'); ap.add_argument('--spec', help='参数化片段 spec（走 clip.html，和 render.py --spec 同一套）'); ap.add_argument('--ids'); ap.add_argument('--fps', type=float, default=30)
 ap.add_argument('--out'); ap.add_argument('--film', default='', help='片子名：读 eras_<名>.js'); ap.add_argument('--skip', type=float, default=0.35, help='每段开头跳过的秒数（镜头冲击）')
 ap.add_argument('--sub-band', type=float, default=None, help='字幕带上沿（占画高比例）；整片默认 0.852（920/1080），--spec 默认读 safe.bottom；写 0 关掉「进字幕带」检查')
+ap.add_argument("--software", action="store_true")
 a = ap.parse_args()
 if not (a.project or a.spec): ap.error('--project 或 --spec 二选一')
 spec, ALLOWED = None, set()
@@ -226,8 +229,9 @@ def camera_events(frames, diffs, idx, fps, max_s=2.0):
 report = {'project': str(root), 'spec': str(Path(a.spec).resolve()) if a.spec else None, 'segments': []}
 errors = []
 with sync_playwright() as p:
-    br = p.chromium.launch(args=['--enable-gpu-rasterization', '--ignore-gpu-blocklist'])
+    br = launch_browser(p, a.software, ['--enable-gpu-rasterization', '--ignore-gpu-blocklist'])
     pg = br.new_page(viewport={'width': VW, 'height': VH})
+    observe_contexts(pg)
     pg.on('pageerror', lambda e: errors.append(str(e)))
     pg.on('console', lambda m: errors.append('console.error: ' + m.text) if m.type == 'error' else None)   # 缺字形等由 console.error 报出
     pg.add_init_script(TEXT_HOOK)
@@ -237,6 +241,7 @@ with sync_playwright() as p:
     else:
         pg.goto(f'http://127.0.0.1:{port}/index.html?render=1' + (f'&film={a.film}' if a.film else ''))
     pg.wait_for_function('window.__ready === true || !!window.__bootFailed', timeout=180000)
+    verify_renderer(pg, a.software)
     bf = pg.evaluate('window.__bootFailed || null')
     if bf: raise SystemExit('❌ 场景加载失败：\n' + bf)
     segs = [{'id': Path(a.spec).resolve().parent.name, 't0': 0, 't1': spec['duration'], 'tr': 0}] if spec else \

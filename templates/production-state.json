@@ -1,0 +1,17 @@
+{
+  "plan": "production-plan.json",
+  "gate": "Gate 1",
+  "revision": 1,
+  "status": "planning",
+  "last_approved": null,
+  "approvals": {
+    "gate0": null,
+    "gate3": null
+  },
+  "changes_since_approval": [],
+  "report": null,
+  "open_failures": [],
+  "next_action": "Complete the director plan.",
+  "active_shots": [],
+  "source_paths": []
+}

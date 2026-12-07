@@ -8,6 +8,8 @@ uv run --with playwright python render.py --out 渲染/成片_无声.mp4 [--from
 import argparse, functools, http.server, socketserver, subprocess, sys, threading, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, str(Path(__file__).resolve().parents[6] / "workflows" / "viz3d"))
+from _browser import launch_browser, observe_contexts, verify_renderer
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)
@@ -16,6 +18,7 @@ ap.add_argument('--from', dest='t0', type=float, default=0)
 ap.add_argument('--to', dest='t1', type=float)
 ap.add_argument('--fps', type=int, default=24)
 ap.add_argument('--crf', type=int, default=15)
+ap.add_argument("--software", action="store_true")
 a = ap.parse_args()
 if a.fps <= 0 or a.t0 < 0 or (a.t1 is not None and a.t1 <= a.t0):
     ap.error("fps > 0, from >= 0, to > from required")
@@ -31,12 +34,14 @@ port = srv.server_address[1]
 
 errors = []
 with sync_playwright() as p:
-    b = p.chromium.launch(args=["--disable-partial-raster"])
+    b = launch_browser(p, a.software, ["--disable-partial-raster"])
     pg = b.new_page(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
+    observe_contexts(pg)
     pg.on('console', lambda m: (print('[page]', m.text), errors.append(m.text)) if m.type == 'error' else None)
     pg.on('pageerror', lambda e: (print('[pageerror]', e), errors.append(str(e))))
     pg.goto(f'http://127.0.0.1:{port}/index.html?render=1')
     pg.wait_for_function('window.__ready === true', timeout=120000)
+    verify_renderer(pg, a.software)
     bad = pg.evaluate('window.__filmFailed || window.__bootFailed || null')
     if bad: raise SystemExit('加载失败：\n' + bad)
     total = 8

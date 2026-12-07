@@ -11,6 +11,7 @@
  * Exit 0: all pass. 1: a gate failed. 3: nothing failed but a gate was not tested. 2: the probe could not run.
  */
 
+import { launchBrowser, observeContexts, verifyRenderer } from '../../../../../../../workflows/viz3d/browser.mjs';
 import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -451,7 +452,9 @@ async function openGamePage(browser, seedNumber) {
   page.on("pageerror", (error) => consoleErrors.push(`pageerror: ${error.message}`));
   const loadStart = Date.now();
   try {
+    await observeContexts(page, false);
     await page.goto(targetUrl, { waitUntil: "load" });
+    await verifyRenderer(page);
   } catch (error) {
     await context.close().catch(() => {});
     throw new ProbeError(`Could not open ${targetUrl}: ${error.message.split("\n")[0]}`);
@@ -934,7 +937,7 @@ function printPlan() {
 }
 
 const launchArguments = values.software
-  ? ["--use-gl=swiftshader", "--mute-audio"]
+  ? ["--mute-audio"]
   : process.platform === "win32"
     ? ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio"]
     : ["--mute-audio"];
@@ -1033,7 +1036,7 @@ function exitCodeFor(report) {
 printPlan();
 let browser;
 try {
-  browser = await chromium.launch({ headless: true, args: launchArguments });
+  browser = await launchBrowser(chromium, { headless: true, args: launchArguments });
 } catch (error) {
   fail(`Could not launch chromium (${error.message}). Try: npx playwright install chromium`);
 }

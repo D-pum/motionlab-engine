@@ -1,0 +1,19 @@
+{
+  "title": "",
+  "brief": "",
+  "format": "",
+  "status": "draft",
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 60,
+    "duration_s": null
+  },
+  "visual_finish": "",
+  "assets": {},
+  "narration": {
+    "cues": []
+  },
+  "shots": [],
+  "review_frames": []
+}
