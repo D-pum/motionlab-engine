@@ -153,23 +153,27 @@ def init_episode(
 @mcp.tool()
 def generate_voice_and_captions(
     production_dir: str,
-    voice: str = "bm_george",
+    voice: str | None = None,
     speed: float = 1.10,
     normalize_display: bool = True,
     display_map_path: str | None = None,
     skip_voice: bool = False,
+    provider: Literal["kokoro", "elevenlabs"] = "kokoro",
 ) -> dict[str, Any]:
-    """Synthesize Kokoro voice.wav + voice_timings.json (unless skip_voice), generate words.json, and build captions.html."""
+    """Generate narration and captions. Kokoro is default; ElevenLabs requires opt-in and a production with no existing narration."""
     prod = _resolve_repo_path(production_dir)
     if not prod.is_dir():
         raise FileNotFoundError(f"Production directory not found: {prod}")
 
     voice_stdout = ""
     if not skip_voice:
+        voice_args = [str(prod), "--provider", provider, "--speed", str(speed)]
+        if voice is not None:
+            voice_args.extend(["--voice", voice])
         v_proc = _run_script(
-            KOKORO_PYTHON,
+            KOKORO_PYTHON if provider == "kokoro" else AUDIT_PYTHON,
             KOKORO_DIR / "make_voice.py",
-            [str(prod), "--voice", voice, "--speed", str(speed)],
+            voice_args,
         )
         voice_stdout = v_proc.stdout.strip()
 

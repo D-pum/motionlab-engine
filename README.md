@@ -78,6 +78,22 @@ foreach ($name in 'kokoro-v1.0.onnx','voices-v1.0.bin') {
 
 With supplied narration, place a 48 kHz mono PCM `voice.wav` in the project and supply the transcript in `production-plan.json` under `narration.cues`. Use `skip_voice=true` and remove stale generated timings from the working copy when the recording changes. Word timings are estimated. Check difficult names and pauses against the recording. For an unvoiced cut skip speech and captions, use the audited sound bed and select `bed` in export QC.
 
+### Optional ElevenLabs narration
+
+Kokoro handles narration by default. To enable ElevenLabs for a new production, use the project key created by `npx -y @elevenlabs/cli@latest onboard init` and install the optional dependencies.
+
+```powershell
+.venv/Scripts/python.exe -m pip install -r requirements-elevenlabs.txt
+```
+
+Call the MotionLab MCP tool `generate_voice_and_captions` with `provider="elevenlabs"`. Pass an ElevenLabs voice ID in `voice` or omit it to use George. You can also generate the narration from the shell.
+
+```powershell
+.venv/Scripts/python.exe tools/kokoro/make_voice.py productions/my-new-short --provider elevenlabs
+```
+
+The provider uses Eleven Multilingual v2 to honor the requested speaking speed and reads `ELEVENLABS_API_KEY` from the process environment or the ignored project `.env`. It sends the new production's cue text to ElevenLabs, writes 48 kHz mono PCM and cue timings, and preserves `pause_after` as silence. A production with existing narration, word timings or a mix cannot be overwritten by the ElevenLabs provider. [ElevenLabs Text to Speech documentation](https://elevenlabs.io/docs/eleven-api/guides/how-to/text-to-speech/migrate-from-openai)
+
 ### Optional 3D
 
 Use native HTML, CSS, SVG or Canvas for flat scenes. [Three.js camera](core/cameraRig.js) and [studio lighting](core/studioStage.js) support live WebGL scenes. For custom models or EEVEE clips install the separate [Blender and Sand3D environment](workflows/sand3d/README.md).

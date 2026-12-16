@@ -1,5 +1,5 @@
 {
-  "captured": "2026-12-16",
+  "captured": "2026-12-17",
   "files": [
     {
       "path": ".agents/skills/motionlab-3d-asset-associate/SKILL.md",
@@ -88,8 +88,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 14774,
-      "sha256": "89dc4d2f53abf864a758a969ad5ff07cbcc01e1afb7f1823d672988eef4e31a8"
+      "bytes": 15964,
+      "sha256": "10d432c2c1fcea9b683c8c1927453e60e4ec2a30a22640df4393c100a8bb99dc"
     },
     {
       "path": "SOURCES.md",
@@ -242,6 +242,11 @@
       "sha256": "691207a4e6adebd7a144da71d974e2b6e0dcdaa4f033d3a38161f25d679944dc"
     },
     {
+      "path": "requirements-elevenlabs.txt",
+      "bytes": 40,
+      "sha256": "9adab1c001f34809726ba97e08ab5d24acf67ed4c2652f675a95a8bb5ed02ef1"
+    },
+    {
       "path": "requirements.txt",
       "bytes": 48,
       "sha256": "56a973e5be103b595aaa1ea855c4afc5960ec899e930d52d4dd5cea198924c4d"
@@ -297,6 +302,11 @@
       "sha256": "a2eef749b4c5e2f9006fa4869b5700c24cb3b97c4d11335bcd3076e5f699a91e"
     },
     {
+      "path": "tools/elevenlabs_voice.py",
+      "bytes": 2133,
+      "sha256": "660d513153b919e75ddeac8ba017443149017c6cdf0972c836e2fe3c61cece3b"
+    },
+    {
       "path": "tools/engine_router.py",
       "bytes": 5227,
       "sha256": "c4747bf67f2cccc286edbd1d2f4075306452a1c20dbb25f9511f985f11fb6bbe"
@@ -313,8 +323,8 @@
     },
     {
       "path": "tools/kokoro/make_voice.py",
-      "bytes": 5987,
-      "sha256": "b8ea6bcc31e5ddc9004a2e1a749ba1de281ffaf73831994473098eb0affe8f31"
+      "bytes": 8250,
+      "sha256": "ccae0d63324487f53015aee5c2af097b5913e39336376e935b0e35585ca5989e"
     },
     {
       "path": "tools/kokoro/requirements.txt",
@@ -2158,8 +2168,8 @@
     },
     {
       "path": "workflows/mcp_server.py",
-      "bytes": 19459,
-      "sha256": "3e61a195cbd18d76b6cffa1306c41013f0e9105134b457698faaaa38be534bf4"
+      "bytes": 19685,
+      "sha256": "b8558af023487a9c60361b22a5cd68b7502e97bdca73c42fc9bc8a2eecff3af4"
     },
     {
       "path": "workflows/sand3d/README.md",
