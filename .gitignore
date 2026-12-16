@@ -31,3 +31,4 @@ The Aloof Pterodactyl - Branding/
 *.mkv
 *.onnx
 *.bin
+/.mcp.json

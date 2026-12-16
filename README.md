@@ -2,15 +2,27 @@
 
 MotionLab gives a coding agent the tools to turn a brief into an editable, narrated short. HyperFrames renders the timeline. Kokoro generates speech, the caption tools time the words, and local checks cover layout, 3D placement, audio and the final MP4. The default is a portrait film up to 90 seconds at **1080 × 1920, 30 fps, H.264 and 48 kHz stereo AAC**.
 
+## One-click setup on Windows x64
+
+Double-click [setup.cmd](setup.cmd) in the checkout, or give a coding agent this single command from a new folder with Git available.
+
+```powershell
+git clone --depth 1 https://github.com/D-pum/motionlab-engine.git motionlab-engine && .\motionlab-engine\setup.cmd
+```
+
+Already cloned? Run `.\setup.cmd` at the root. It uses WinGet for missing Node.js or FFmpeg, installs Python environments, HyperFrames, both browsers, Kokoro models and Blender/Sand3D, then checks all 11 MCP tools. Allow several GB of disk space and internet access. Windows may request approval for system packages.
+
+Setup preserves existing projects and `.mcp.json`. Clients that discover project MCP servers may ask you to trust the new configuration. Any shell agent can start immediately with `.venv\Scripts\python.exe workflows\check_setup.py --init my-short`. Rerun setup after an interrupted download. Other platforms can use the manual steps below.
+
 ## Give this to your agent
 
-> Use [D-pum/motionlab-engine](https://github.com/D-pum/motionlab-engine) on main. Read README.md and AGENTS.md first. Check the local installation, then make a 25-second narrated short showing why a bicycle can coast while the pedals stay still. Keep the rear wheel visible as the rider stops pedalling. Choose a style from the boards, verify the explanation, and build the film in productions/coasting/. Inspect snapshots, render, verify the MP4 and return the local master, contact sheet, credits and editable source. Keep the production out of Git.
+> Use [D-pum/motionlab-engine](https://github.com/D-pum/motionlab-engine) on main. Read README.md and AGENTS.md first. On Windows run setup.cmd if needed. Check the local installation, then make a 25-second narrated short showing why a bicycle can coast while the pedals stay still. Keep the rear wheel visible as the rider stops pedalling. Choose a style from the boards, verify the explanation, and build the film in productions/coasting/. Inspect snapshots, render, verify the MP4 and return the local master, contact sheet, credits and editable source. Keep the production out of Git.
 
 Replace the premise, length and slug. A premise alone is enough. This [raw README](https://raw.githubusercontent.com/D-pum/motionlab-engine/main/README.md) is a stable starting link for agents. A chat with read access can write a brief using the [brief guide](docs/GEMINI-ENGINE-SOP.md). Rendering requires a writable checkout, a shell, a browser runtime and access to the files. The MCP server runs locally over standard I/O. GitHub hosts the engine source.
 
 **Already in a checkout?** Start at the repository root. Check `git status --short` before updating. On a clean main branch use `git pull --ff-only`. Reuse installed environments, refresh changed dependencies, run the setup check, and read the existing plan before resuming a project. Never scaffold over an existing film.
 
-## 1. Install the engine
+## 1. Manual installation
 
 Windows x64 and PowerShell 7 are the tested path. Install Git, Node.js **22.19+** with npm, FFmpeg with ffprobe, and CPython **3.14** for the main environment. Install **3.13** alongside it for local speech or Blender. The Windows Python launcher must see the selected versions. Run commands from the repository root unless shown otherwise.
 

@@ -73,8 +73,8 @@
     },
     {
       "path": ".gitignore",
-      "bytes": 497,
-      "sha256": "624696c839d8837c471b8dca52864e63ec9875224f4db0d4021fa7688fc5eeca"
+      "bytes": 508,
+      "sha256": "1bed8515df42db1052076eadf1e3c21cab363f38d775c0bb38a853e56026aaec"
     },
     {
       "path": ".rgignore",
@@ -88,8 +88,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 13774,
-      "sha256": "bdf2056cec4715f9511fc8e73c296edccbe385c0f93d683f6386883fc96f66c4"
+      "bytes": 14774,
+      "sha256": "89dc4d2f53abf864a758a969ad5ff07cbcc01e1afb7f1823d672988eef4e31a8"
     },
     {
       "path": "SOURCES.md",
@@ -240,6 +240,11 @@
       "path": "requirements.txt",
       "bytes": 48,
       "sha256": "56a973e5be103b595aaa1ea855c4afc5960ec899e930d52d4dd5cea198924c4d"
+    },
+    {
+      "path": "setup.cmd",
+      "bytes": 3121,
+      "sha256": "d73f059a7996f1db410f78152d8739f2c557ce65057cde7baf443a435ea4a633"
     },
     {
       "path": "skills/lemo-opuscar-codex/SKILL.md",
