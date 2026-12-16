@@ -6,6 +6,30 @@ import { UnrealBloomPass } from "https://esm.sh/three@0.172.0/examples/jsm/postp
 import { ShaderPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/OutputPass.js";
 
+function createMicroGrainTexture(size = 128) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const pixels = ctx.createImageData(size, size);
+  let seed = 1;
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const value = seed >>> 24;
+    pixels.data[i] = value;
+    pixels.data[i + 1] = value;
+    pixels.data[i + 2] = value;
+    pixels.data[i + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 3);
+  return texture;
+}
+
+export const MICRO_GRAIN = createMicroGrainTexture();
+
 /**
  * Strictly opaque PBR material presets for deterministic headless WebGL capture.
  */
@@ -23,6 +47,8 @@ export const MATERIALS = Object.freeze({
     color: 0xd4a243,
     metalness: 0.90,
     roughness: 0.26,
+    bumpMap: MICRO_GRAIN,
+    bumpScale: 0.008,
     clearcoat: 0.25,
     clearcoatRoughness: 0.22,
     transparent: false,
@@ -32,6 +58,8 @@ export const MATERIALS = Object.freeze({
     color: 0x181e29,
     metalness: 0.16,
     roughness: 0.78,
+    bumpMap: MICRO_GRAIN,
+    bumpScale: 0.008,
     transparent: false,
     opacity: 1.0,
   }),
@@ -39,6 +67,8 @@ export const MATERIALS = Object.freeze({
     color: 0xf1e9d8,
     metalness: 0.06,
     roughness: 0.52,
+    bumpMap: MICRO_GRAIN,
+    bumpScale: 0.008,
     clearcoat: 0.15,
     clearcoatRoughness: 0.35,
     transparent: false,
@@ -48,6 +78,8 @@ export const MATERIALS = Object.freeze({
     color: 0xd93829,
     metalness: 0.28,
     roughness: 0.30,
+    bumpMap: MICRO_GRAIN,
+    bumpScale: 0.008,
     emissive: 0x6b1008,
     emissiveIntensity: 0.45,
     clearcoat: 0.40,
@@ -56,6 +88,30 @@ export const MATERIALS = Object.freeze({
     opacity: 1.0,
   }),
 });
+
+export function createContactShadow(w, d, opacity = 0.55) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  const center = canvas.width / 2;
+  const gradient = ctx.createRadialGradient(center, center, 0, center, center, center);
+  gradient.addColorStop(0, "rgba(0, 0, 0, 1)");
+  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const geometry = new THREE.PlaneGeometry(w * 1.45, d * 1.45);
+  const material = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(canvas),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.userData.allowContactShadow = true;
+  return mesh;
+}
 
 /**
  * Create a centered beveled rectangular block geometry with exact outer dimensions (w, h, d).
@@ -96,6 +152,7 @@ export function enforceOpaqueMaterials(root) {
   if (!root || typeof root.traverse !== "function") return 0;
   let fixed = 0;
   root.traverse((obj) => {
+    if (obj.userData?.allowContactShadow) return;
     if (!obj.isMesh || !obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
@@ -132,16 +189,16 @@ export function setupStudioLighting(scene, renderer, options = {}) {
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
   if ("environmentIntensity" in scene) {
-    scene.environmentIntensity = options.envIntensity ?? 0.65;
+    scene.environmentIntensity = options.envIntensity ?? 0.42;
   }
 
   // Warm key light casting crisp soft shadows
-  const keyLight = new THREE.DirectionalLight(0xfff0dd, options.keyIntensity ?? 2.6);
-  keyLight.position.set(2.8, 4.5, 2.8);
+  const keyLight = new THREE.DirectionalLight(0xfff0dd, options.keyIntensity ?? 2.9);
+  keyLight.position.set(3.6, 2.2, 2.4);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  keyLight.shadow.bias = -0.0008;
-  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.normalBias = 0.015;
   keyLight.shadow.camera.near = 0.5;
   keyLight.shadow.camera.far = 16;
   keyLight.shadow.camera.left = -3.2;
@@ -156,7 +213,7 @@ export function setupStudioLighting(scene, renderer, options = {}) {
   scene.add(rimLight);
 
   // Low studio ambient hemisphere fill
-  const fillLight = new THREE.HemisphereLight(0xc8d8ec, 0x0a0d14, options.fillIntensity ?? 0.36);
+  const fillLight = new THREE.HemisphereLight(0xc8d8ec, 0x0a0d14, options.fillIntensity ?? 0.22);
   scene.add(fillLight);
 
   return { keyLight, rimLight, fillLight, pmrem, envTex };

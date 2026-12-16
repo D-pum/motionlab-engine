@@ -138,8 +138,8 @@
     },
     {
       "path": "core/studioStage.js",
-      "bytes": 8599,
-      "sha256": "7d851e970a60a8e0b8b7000d59468ab51294130e65f19da2dd18ce8d3a3c989e"
+      "bytes": 10450,
+      "sha256": "bb7c007392f1472d3d7982fabe43a2e5cb13cf76b7e6a3277e26a18a5b691533"
     },
     {
       "path": "docs/BACKUP-VERIFICATION.md",
@@ -338,8 +338,8 @@
     },
     {
       "path": "tools/visual_preflight.py",
-      "bytes": 21942,
-      "sha256": "cdaab6f5f1aa4756af2be1528b0e57a100d17f07afdc7e902dabe5bf446a14b7"
+      "bytes": 22010,
+      "sha256": "b4dbf12caf8aa6d0bd4bfcfaa2339a7caa19c85cacea0b553a47985620e7405e"
     },
     {
       "path": "vendor/lemo-opuscar/.claude-plugin/marketplace.json",

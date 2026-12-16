@@ -22,7 +22,7 @@ for p in (AUDITS_DIR,):
         sys.path.insert(0, str(p))
 
 # Reference 1080x1920 safe zones (half-res 540x960 multiplies by 0.5)
-CAPTION_BAND_Y = (1170, 1360)
+CAPTION_BAND_Y = (1155, 1375)
 SAFE_LEFT_PX = 132
 SAFE_RIGHT_MARGIN_PX = 265  # x <= 1080 - 265 = 815
 SAFE_TOP_PX = 298
@@ -344,7 +344,8 @@ def preflight_html(
                         const hasText = Array.from(el.childNodes).some(
                           (n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0
                         );
-                        const isMedia = el.tagName === "IMG" || el.tagName === "SVG";
+                        const tag = el.tagName.toUpperCase();
+                        const isMedia = tag === "IMG" || tag === "SVG" || tag === "CANVAS";
                         if (!hasText && !isMedia) continue;
 
                         const label = (el.id ? "#" + el.id : el.tagName.toLowerCase()) +
