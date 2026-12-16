@@ -1,4 +1,4 @@
-"""Package a self-contained GLB as a classic script for Viz3D's file:// stage."""
+"""Package a self-contained GLB as a classic script when loading over file:// without HTTP."""
 import argparse
 import base64
 from pathlib import Path

@@ -1,0 +1,13 @@
+{
+  "name": "motionlab-engine",
+  "private": true,
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "hf": "hyperframes"
+  },
+  "dependencies": {
+    "hyperframes": "0.10.42"
+  }
+}

@@ -10,7 +10,19 @@ episodes/
 deliverables/
 output/
 renders/
-tools/
+# Keep shared engine code. Local runtimes, models and derived files stay here.
+/tools/*
+!/tools/*.py
+!/tools/kokoro/
+/tools/kokoro/*
+!/tools/kokoro/*.py
+!/tools/kokoro/requirements.txt
+/core/hwConfig.json
+/hyperframes.lock.json
+.hyperframes/
+.hf-snap/
+*.glb.js
+*_decode.log
 Motion Labs - Social Branding/
 The Aloof Pterodactyl - Branding/
 *.mp4

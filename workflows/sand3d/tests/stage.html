@@ -3,11 +3,20 @@
 <title>Sand3D tractor integration test</title>
 <style>body { margin: 0 } canvas { display: block; width: 100vw; height: 100vh }</style>
 <canvas id="stage"></canvas>
-<script src="../../workflows/viz3d/viz3d.js"></script>
-<script id="tractor-glb" src="assets/tractor/tractor.glb.js"></script>
-<script>
-const { THREE, GLTFLoader } = Viz3D;
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("stage"), antialias: true });
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const canvas = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x283646);
 scene.add(new THREE.HemisphereLight(0xfff4da, 0x839ab4, 2.2));
@@ -66,18 +75,30 @@ function verifyTractor(model) {
 }
 
 let ready = false;
-window.OPENER = {
+window.MOTIONLAB_3D_AUDIT = {
+  THREE,
+  canvas,
+  camera,
+  assets: {},
   get ready() { if (loadError) throw loadError; return ready; },
   resize(w, h) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   },
-  seek(seconds) { seek(seconds); renderer.render(scene, camera); }
+  seek(seconds) { seek(seconds); renderer.render(scene, camera); },
+  getLookAt: () => new THREE.Vector3(0, 0.76, 0),
 };
-new GLTFLoader().loadAsync(document.getElementById("tractor-glb").dataset.url)
+window.addEventListener("hf-seek", (e) => {
+  if (!ready) return;
+  seek(e.detail.time);
+  renderer.render(scene, camera);
+});
+
+new GLTFLoader().loadAsync("assets/tractor/tractor.glb")
   .then(({ scene: model }) => {
     scene.add(model);
+    window.MOTIONLAB_3D_AUDIT.assets.tractor = model;
     verifyTractor(model);
     ready = true;
   })

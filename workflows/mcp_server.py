@@ -1,0 +1,575 @@
+"""Local MCP server exposing the full MotionLab HyperFrames, Voice/Captions, Media, Sand3D, and Audit pipelines."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Literal
+
+try:
+    from mcp.server.mcpserver import Image, MCPServer
+except ImportError:  # pragma: no cover - compatibility with mcp<2
+    from mcp.server.fastmcp import FastMCP as MCPServer
+    from mcp.server.fastmcp import Image
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+AUDIT_PYTHON = REPO_ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+KOKORO_PYTHON = REPO_ROOT / "tools" / "kokoro" / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+SAND3D_PYTHON = REPO_ROOT / "tools" / "sand3d" / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+HYPERFRAMES_CLI = REPO_ROOT / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"
+
+AUDITS_DIR = REPO_ROOT / "workflows" / "audits"
+SAND3D_DIR = REPO_ROOT / "workflows" / "sand3d"
+KOKORO_DIR = REPO_ROOT / "tools" / "kokoro"
+TOOLS_DIR = REPO_ROOT / "tools"
+HW_CONFIG_PATH = REPO_ROOT / "core" / "hwConfig.json"
+TEMPLATES_DIR = REPO_ROOT / "templates"
+SKILLS_DIR = REPO_ROOT / ".agents" / "skills"
+
+mcp = MCPServer("motionlab-engine")
+
+
+def _load_hw_config() -> dict[str, Any]:
+    if HW_CONFIG_PATH.is_file():
+        return json.loads(HW_CONFIG_PATH.read_text(encoding="utf-8"))
+    return {}
+
+
+def _resolve_repo_path(path_str: str) -> Path:
+    """Resolve a relative path against the repository root or normalize an absolute path."""
+    path = Path(path_str)
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path.resolve()
+
+
+def _require_executable(exe: Path, label: str) -> Path:
+    if not exe.is_file():
+        raise FileNotFoundError(f"{label} executable not found at {exe}")
+    return exe
+
+
+def _run_cmd(
+    cmd: list[str],
+    *,
+    cwd: Path = REPO_ROOT,
+    allow_nonzero: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run a subprocess with stdin isolated from the MCP stdio transport."""
+    proc = subprocess.run(
+        cmd,
+        cwd=str(cwd),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0 and not allow_nonzero:
+        details = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(
+            f"Command failed (exit {proc.returncode}): {' '.join(cmd[:3])}\n{details}"
+        )
+    return proc
+
+
+def _run_script(
+    python_exe: Path,
+    script_path: Path,
+    args: list[str],
+    *,
+    cwd: Path = REPO_ROOT,
+    allow_nonzero: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run a Python script with stdin isolated from the MCP stdio transport."""
+    _require_executable(python_exe, "Python")
+    if not script_path.is_file():
+        raise FileNotFoundError(f"Script not found: {script_path}")
+    return _run_cmd([str(python_exe), str(script_path), *args], cwd=cwd, allow_nonzero=allow_nonzero)
+
+
+def _run_hyperframes(
+    args: list[str],
+    *,
+    cwd: Path = REPO_ROOT,
+    allow_nonzero: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    """Run the HyperFrames plugin CLI via Node.js."""
+    if not HYPERFRAMES_CLI.is_file():
+        raise FileNotFoundError(f"Run npm ci at {REPO_ROOT} to install HyperFrames")
+    return _run_cmd(["node", str(HYPERFRAMES_CLI), *args], cwd=cwd, allow_nonzero=allow_nonzero)
+
+
+@mcp.tool()
+def init_episode(
+    slug: str,
+    title: str = "",
+    brief: str = "",
+    style: str = "",
+    orientation: Literal["portrait", "landscape"] = "portrait",
+) -> dict[str, Any]:
+    """Scaffold productions/<slug>/ via HyperFrames init and write production-plan.json from templates/."""
+    if not slug or not re.fullmatch(r"[A-Za-z0-9._-]+", slug) or slug in {".", ".."}:
+        raise ValueError(
+            "slug must be a single directory name containing only letters, digits, '.', '_' or '-'."
+        )
+
+    episode_dir = REPO_ROOT / "productions" / slug
+    if episode_dir.exists():
+        raise FileExistsError(f"Episode directory already exists: {episode_dir}")
+
+    proc = _run_hyperframes(
+        ["init", f"productions/{slug}", "--skip-skills", "--non-interactive", "--resolution", orientation],
+        cwd=REPO_ROOT,
+    )
+
+    plan_template = TEMPLATES_DIR / "production-plan.json"
+    plan_path = episode_dir / "production-plan.json"
+    if plan_template.is_file():
+        plan = json.loads(plan_template.read_text(encoding="utf-8"))
+        if orientation == "landscape":
+            plan["output"].update(width=1920, height=1080)
+        if title:
+            plan["title"] = title
+        if brief:
+            plan["brief"] = brief
+        if style:
+            plan["format"] = style
+        plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "slug": slug,
+        "episode_dir": str(episode_dir),
+        "plan_path": str(plan_path) if plan_path.is_file() else None,
+        "index_path": str(episode_dir / "index.html"),
+        "stdout": proc.stdout.strip(),
+    }
+
+
+@mcp.tool()
+def generate_voice_and_captions(
+    production_dir: str,
+    voice: str = "bm_george",
+    speed: float = 1.10,
+    normalize_display: bool = True,
+    display_map_path: str | None = None,
+    skip_voice: bool = False,
+) -> dict[str, Any]:
+    """Synthesize Kokoro voice.wav + voice_timings.json (unless skip_voice), generate words.json, and build captions.html."""
+    prod = _resolve_repo_path(production_dir)
+    if not prod.is_dir():
+        raise FileNotFoundError(f"Production directory not found: {prod}")
+
+    voice_stdout = ""
+    if not skip_voice:
+        v_proc = _run_script(
+            KOKORO_PYTHON,
+            KOKORO_DIR / "make_voice.py",
+            [str(prod), "--voice", voice, "--speed", str(speed)],
+        )
+        voice_stdout = v_proc.stdout.strip()
+
+    cap_proc = _run_script(
+        AUDIT_PYTHON,
+        KOKORO_DIR / "make_captions.py",
+        [str(prod)],
+    )
+
+    html_args = [str(prod)]
+    if normalize_display:
+        html_args.append("--normalize-display")
+    if display_map_path:
+        html_args.extend(["--display-map", str(_resolve_repo_path(display_map_path))])
+    html_proc = _run_script(
+        AUDIT_PYTHON,
+        SKILLS_DIR / "motionlab-hyperframes" / "scripts" / "build_captions_html.py",
+        html_args,
+    )
+
+    timings_path = prod / "voice_timings.json"
+    timings = json.loads(timings_path.read_text(encoding="utf-8")) if timings_path.is_file() else None
+    words_path = prod / "words.json"
+    words_count = len(json.loads(words_path.read_text(encoding="utf-8"))) if words_path.is_file() else 0
+
+    return {
+        "production_dir": str(prod),
+        "voice_wav": str(prod / "voice.wav") if (prod / "voice.wav").is_file() else None,
+        "timings": timings,
+        "words_count": words_count,
+        "captions_html": str(prod / "compositions" / "captions.html"),
+        "voice_stdout": voice_stdout,
+        "captions_stdout": cap_proc.stdout.strip(),
+        "html_stdout": html_proc.stdout.strip(),
+    }
+
+
+@mcp.tool()
+def resize_media(
+    target_path: str,
+    max_edge: int = 1600,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Resize external photos under target_path to <= max_edge px using ffmpeg/ffprobe."""
+    target = _resolve_repo_path(target_path)
+    args = [str(target), "--max-edge", str(max_edge)]
+    if dry_run:
+        args.append("--dry-run")
+    proc = _run_script(
+        AUDIT_PYTHON,
+        SKILLS_DIR / "motionlab-research-media" / "scripts" / "resize_media.py",
+        args,
+    )
+    return {
+        "target_path": str(target),
+        "max_edge": max_edge,
+        "dry_run": dry_run,
+        "output": proc.stdout.strip(),
+    }
+
+
+@mcp.tool()
+def build_3d_asset(
+    script_path: str,
+    embed_for_file_stage: bool = False,
+) -> dict[str, Any]:
+    """Run a Sand3D/Blender script via tools/sand3d/.venv and optionally embed its GLB as .glb.js."""
+    script = _resolve_repo_path(script_path)
+    build_proc = _run_script(SAND3D_PYTHON, script, [])
+
+    glb_path = script.with_suffix(".glb")
+    if not glb_path.is_file():
+        candidates = sorted(
+            script.parent.glob("*.glb"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        glb_path = candidates[0] if candidates else glb_path
+
+    embedded_js_path: str | None = None
+    embed_stdout = ""
+    if embed_for_file_stage:
+        if not glb_path.is_file():
+            raise FileNotFoundError(
+                f"Sand3D builder succeeded but no .glb was found next to {script}"
+            )
+        embed_proc = _run_script(
+            AUDIT_PYTHON,
+            SAND3D_DIR / "embed_glb.py",
+            [str(glb_path)],
+        )
+        embed_stdout = embed_proc.stdout.strip()
+        js_candidate = glb_path.with_suffix(".glb.js")
+        embedded_js_path = str(js_candidate) if js_candidate.is_file() else embed_stdout
+
+    return {
+        "script_path": str(script),
+        "glb_path": str(glb_path) if glb_path.is_file() else None,
+        "embedded_js_path": embedded_js_path,
+        "stdout": build_proc.stdout.strip(),
+        "stderr": build_proc.stderr.strip(),
+        "embed_stdout": embed_stdout,
+    }
+
+
+@mcp.tool()
+def audit_3d_scene(
+    scene_path: str,
+    both_viewports: bool = False,
+    serve: bool = True,
+    software: bool = False,
+    duration: float | None = None,
+) -> dict[str, Any]:
+    """Run workflows/audits/audit_3d_scene.py on a 3D Three.js composition and return the JSON audit."""
+    scene = _resolve_repo_path(scene_path)
+    if not scene.is_file():
+        raise FileNotFoundError(f"Scene not found: {scene}")
+
+    out_path = scene.parent / "audit_3d_scene.json"
+    pre_mtime = out_path.stat().st_mtime_ns if out_path.is_file() else None
+
+    args = [str(scene), "--output", str(out_path)]
+    if both_viewports:
+        args.append("--both")
+    if not serve:
+        args.append("--no-serve")
+    if software:
+        args.append("--software")
+    if duration is not None:
+        args.extend(["--duration", str(duration)])
+
+    proc = _run_script(
+        AUDIT_PYTHON,
+        AUDITS_DIR / "audit_3d_scene.py",
+        args,
+        allow_nonzero=True,
+    )
+
+    updated = out_path.is_file() and (
+        pre_mtime is None or out_path.stat().st_mtime_ns != pre_mtime
+    )
+    if not updated:
+        details = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(
+            f"audit_3d_scene.py failed (exit {proc.returncode}) without writing {out_path}:\n{details}"
+        )
+
+    report: dict[str, Any] = json.loads(out_path.read_text(encoding="utf-8"))
+    report["report_path"] = str(out_path)
+    report["returncode"] = proc.returncode
+    return report
+
+
+@mcp.tool()
+def audit_audio(
+    audio_path: str,
+    mode: Literal["bed", "voice_mix"] = "bed",
+) -> dict[str, Any]:
+    """Run workflows/audits/audit_audio.py ('bed' or 'voice_mix') and return the parsed JSON report."""
+    audio = _resolve_repo_path(audio_path)
+    if not audio.is_file():
+        raise FileNotFoundError(f"Audio file not found: {audio}")
+
+    out_name = "bed-audit.json" if mode == "bed" else "voice-mix-audit.json"
+    out_path = audio.parent / out_name
+    pre_mtime = out_path.stat().st_mtime_ns if out_path.is_file() else None
+
+    proc = _run_script(
+        AUDIT_PYTHON,
+        AUDITS_DIR / "audit_audio.py",
+        [str(audio), "--mode", mode, "--json-out", str(out_path)],
+        allow_nonzero=True,
+    )
+
+    updated = out_path.is_file() and (
+        pre_mtime is None or out_path.stat().st_mtime_ns != pre_mtime
+    )
+    if not updated:
+        details = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(
+            f"audit_audio.py failed (exit {proc.returncode}) without writing {out_path}:\n{details}"
+        )
+
+    report: dict[str, Any] = json.loads(out_path.read_text(encoding="utf-8"))
+    report["report_path"] = str(out_path)
+    report["returncode"] = proc.returncode
+    return report
+
+
+@mcp.tool()
+def hyperframes_check(
+    production_dir: str,
+    run_lint: bool = True,
+) -> dict[str, Any]:
+    """Run static determinism check, HyperFrames lint --json, and check --json inside productions/<slug>/."""
+    prod = _resolve_repo_path(production_dir)
+    if not prod.is_dir():
+        raise FileNotFoundError(f"Production directory not found: {prod}")
+
+    det_proc = _run_script(
+        AUDIT_PYTHON,
+        TOOLS_DIR / "determinism_check.py",
+        [str(prod), "--skip-hf-check"],
+        allow_nonzero=True,
+    )
+    try:
+        det_result = json.loads(det_proc.stdout)
+    except json.JSONDecodeError:
+        det_result = {"passed": det_proc.returncode == 0, "raw": det_proc.stdout.strip()}
+
+    lint_result: Any = None
+    lint_code = 0
+    if run_lint:
+        l_proc = _run_hyperframes(["lint", "--json"], cwd=prod, allow_nonzero=True)
+        lint_code = l_proc.returncode
+        try:
+            lint_result = json.loads(l_proc.stdout)
+        except json.JSONDecodeError:
+            lint_result = (l_proc.stdout or l_proc.stderr).strip()
+
+    c_proc = _run_hyperframes(["check", "--json"], cwd=prod, allow_nonzero=True)
+    try:
+        check_result = json.loads(c_proc.stdout)
+    except json.JSONDecodeError:
+        check_result = (c_proc.stdout or c_proc.stderr).strip()
+
+    det_ok = bool(det_result.get("passed", det_proc.returncode == 0)) if isinstance(det_result, dict) else det_proc.returncode == 0
+    return {
+        "production_dir": str(prod),
+        "determinism": det_result,
+        "lint_returncode": lint_code,
+        "lint": lint_result,
+        "check_returncode": c_proc.returncode,
+        "check": check_result,
+        "passed": det_ok and lint_code == 0 and c_proc.returncode == 0,
+    }
+
+
+@mcp.tool()
+def hyperframes_snapshot(
+    production_dir: str,
+    at: str = "1,5,10",
+    composition: str | None = None,
+) -> list[dict[str, Any] | Image]:
+    """Capture HyperFrames PNG snapshots at --at timestamps and return metadata + PNG Images."""
+    prod = _resolve_repo_path(production_dir)
+    if not prod.is_dir():
+        raise FileNotFoundError(f"Production directory not found: {prod}")
+
+    out_dir = prod / ".hyperframes" / "artifacts" / "mcp-snapshots"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old_png in out_dir.glob("*.png"):
+        old_png.unlink()
+
+    args = ["snapshot", "--at", at, "--output", str(out_dir)]
+    if composition:
+        args.extend(["--composition", composition])
+
+    proc = _run_hyperframes(args, cwd=prod, allow_nonzero=True)
+    pngs = sorted(out_dir.glob("*.png"))
+    summary: dict[str, Any] = {
+        "production_dir": str(prod),
+        "output_dir": str(out_dir),
+        "returncode": proc.returncode,
+        "files": [str(p) for p in pngs],
+        "stdout": proc.stdout.strip(),
+        "stderr": proc.stderr.strip(),
+    }
+    result: list[dict[str, Any] | Image] = [summary]
+    for p in pngs:
+        result.append(Image(path=p))
+    return result
+
+
+@mcp.tool()
+def hyperframes_render(
+    production_dir: str,
+    output_name: str = "master.mp4",
+    quality: Literal["draft", "looks", "delivery"] = "delivery",
+) -> dict[str, Any]:
+    """Render a HyperFrames project to MP4 using core/hwConfig.json GPU/worker/keyframe tuning."""
+    prod = _resolve_repo_path(production_dir)
+    if not prod.is_dir():
+        raise FileNotFoundError(f"Production directory not found: {prod}")
+
+    hw = _load_hw_config()
+    enc = hw.get("encoder", {})
+    chr_cfg = hw.get("chromium", {})
+
+    out_path = prod / output_name
+    args = ["render", "--quality", quality, "--fps", "30"]
+    if enc.get("hyperframes_gpu", False):
+        args.append("--gpu")
+    if chr_cfg.get("browser_gpu", False):
+        args.append("--browser-gpu")
+    args.extend(["--workers", str(chr_cfg.get("workers", 2))])
+    args.extend(["--keyframe-interval", str(enc.get("keyframe_interval_s", 2))])
+    args.extend(["-o", str(out_path)])
+
+    proc = _run_hyperframes(args, cwd=prod)
+    return {
+        "production_dir": str(prod),
+        "output_path": str(out_path),
+        "exists": out_path.is_file(),
+        "size_bytes": out_path.stat().st_size if out_path.is_file() else 0,
+        "stdout": proc.stdout.strip(),
+    }
+
+
+@mcp.tool()
+def visual_preflight(
+    target_path: str,
+    mode: Literal["html", "blender"] = "html",
+    duration: float = 5.0,
+) -> list[dict[str, Any] | Image]:
+    """Run 3-frame (540x960) visual preflight on an HTML composition or Blender Eevee script."""
+    target = _resolve_repo_path(target_path)
+    out_dir = REPO_ROOT / "tools" / "temp" / "mcp_preflight"
+    flag = "--html" if mode == "html" else "--blender-script"
+    proc = _run_script(
+        AUDIT_PYTHON,
+        TOOLS_DIR / "visual_preflight.py",
+        [flag, str(target), "--duration", str(duration), "--out-dir", str(out_dir)],
+        allow_nonzero=True,
+    )
+    report: dict[str, Any] = json.loads(proc.stdout)
+    report["returncode"] = proc.returncode
+    result: list[dict[str, Any] | Image] = [report]
+    strip = out_dir / "preflight_strip.jpg"
+    if strip.is_file():
+        result.append(Image(path=strip))
+    return result
+
+
+@mcp.tool()
+def verify_and_preview(
+    video_path: str,
+    audio_mode: Literal["bed", "voice_mix", "skip"] = "voice_mix",
+    voice_path: str | None = None,
+    samples: int = 8,
+) -> list[dict[str, Any] | Image]:
+    """Run workflows/audits/verify_export.py with --sheet-out and return QC JSON + contact sheet."""
+    video = _resolve_repo_path(video_path)
+    if not video.is_file():
+        raise FileNotFoundError(f"Video not found: {video}")
+
+    sheet_path = video.with_name(f"{video.stem}_sheet.jpg")
+    json_path = video.with_name(f"{video.stem}_qc.json")
+    decode_log_path = video.with_name(f"{video.stem}_decode.log")
+
+    pre_mtime = json_path.stat().st_mtime_ns if json_path.is_file() else None
+    pre_sheet_mtime = sheet_path.stat().st_mtime_ns if sheet_path.is_file() else None
+
+    args = [
+        str(video),
+        "--audio-mode",
+        audio_mode,
+        "--samples",
+        str(samples),
+        "--sheet-out",
+        str(sheet_path),
+        "--json-out",
+        str(json_path),
+        "--decode-log",
+        str(decode_log_path),
+    ]
+    if voice_path is not None:
+        voice = _resolve_repo_path(voice_path)
+        args.extend(["--voice", str(voice)])
+
+    proc = _run_script(
+        AUDIT_PYTHON,
+        AUDITS_DIR / "verify_export.py",
+        args,
+        allow_nonzero=True,
+    )
+
+    updated = json_path.is_file() and (
+        pre_mtime is None or json_path.stat().st_mtime_ns != pre_mtime
+    )
+    if not updated:
+        details = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(
+            f"verify_export.py failed (exit {proc.returncode}) without writing {json_path}:\n{details}"
+        )
+
+    report: dict[str, Any] = json.loads(json_path.read_text(encoding="utf-8"))
+    report["qc_json_path"] = str(json_path)
+    report["decode_log_path"] = str(decode_log_path)
+    report["returncode"] = proc.returncode
+
+    result: list[dict[str, Any] | Image] = [report]
+    sheet_updated = sheet_path.is_file() and (
+        pre_sheet_mtime is None or sheet_path.stat().st_mtime_ns != pre_sheet_mtime
+    )
+    if sheet_updated:
+        result.append(Image(path=sheet_path))
+
+    return result
+
+
+if __name__ == "__main__":
+    mcp.run()

@@ -6,7 +6,7 @@
   "output": {
     "width": 1080,
     "height": 1920,
-    "fps": 60,
+    "fps": 30,
     "duration_s": null
   },
   "visual_finish": "",

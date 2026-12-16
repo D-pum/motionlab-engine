@@ -20,7 +20,7 @@ BED_MAX_TP_DBFS = -22.0
 VOICE_TARGET_LUFS = -16.0
 VOICE_MAX_TP_DBFS = -1.5
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflows" / "viz3d"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflows" / "audits"))
 from audit_audio import check_audio, measure_ebur128  # noqa: E402
 
 @lru_cache(maxsize=24)
