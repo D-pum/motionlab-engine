@@ -48,8 +48,8 @@
     },
     {
       "path": ".agents/skills/motionlab-hyperframes/scripts/build_captions_html.py",
-      "bytes": 8058,
-      "sha256": "f996737323bb032477857f5fef488c974230dc33cc523ed4879ef7e277c56331"
+      "bytes": 12738,
+      "sha256": "b228fee7182b252b58ac8f455a01c59575f5a179b34bf2469d7555bc92e05ac4"
     },
     {
       "path": ".agents/skills/motionlab-research-media/SKILL.md",
@@ -135,6 +135,11 @@
       "path": "core/cameraRig.js",
       "bytes": 7267,
       "sha256": "738bebd8591bad93cf1adfa1f5d757d81bb57092c1ed048cc7b9e719975764e6"
+    },
+    {
+      "path": "core/kineticType.js",
+      "bytes": 2479,
+      "sha256": "20b5426772a1e8525c4ea05afed63f3fc301c557d87eb1e19d39c9ee51b9d2e0"
     },
     {
       "path": "core/studioStage.js",

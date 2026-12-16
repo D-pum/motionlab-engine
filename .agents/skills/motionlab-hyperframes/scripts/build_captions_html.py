@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from html import escape
 import json
 import re
 from pathlib import Path
@@ -39,7 +40,75 @@ DISPLAY_MAP = {
     "f-d-a": "FDA",
 }
 
+PRESETS = {
+    "dossier-editorial": (
+        "IBM+Plex+Mono&family=Instrument+Serif:ital@0;1",
+        """
+    .cap-group {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+    }
+    .cap-phrase {
+      display: inline-block;
+      box-sizing: border-box;
+      max-width: 100%;
+      background: rgba(11,12,14,0.78);
+      padding: 6px 14px;
+      border-radius: 4px;
+    }
+    .cap-numeric { font-family: "IBM Plex Mono", "Courier New", monospace; }
+""",
+    ),
+    "tactical-mono": (
+        "JetBrains+Mono:wght@700&family=Space+Grotesk:wght@700",
+        """
+    .cap-group {
+      font-family: "Space Grotesk", Inter, sans-serif;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .cap-word {
+      padding: 2px 10px;
+      border-radius: 3px;
+    }
+    .cap-numeric { font-family: "JetBrains Mono", "Courier New", monospace; }
+""",
+    ),
+    "swiss-clean": (
+        "Barlow+Condensed:wght@800",
+        """
+    .cap-group {
+      font-family: "Barlow Condensed", Inter, sans-serif;
+      font-weight: 800;
+      text-transform: uppercase;
+    }
+    .cap-mask {
+      position: absolute;
+      width: 100%;
+      overflow: hidden;
+    }
+    .cap-word { text-shadow: 0 3px 8px rgba(0, 0, 0, 0.48); }
+""",
+    ),
+    "kinetic-punch": (
+        "Archivo+Black",
+        """
+    .cap-group {
+      font-family: "Archivo Black", Inter, sans-serif;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+    .cap-word {
+      -webkit-text-stroke: 10px var(--stroke-color);
+      paint-order: stroke fill;
+      text-shadow: 0 6px 14px rgba(0, 0, 0, 0.85);
+    }
+""",
+    ),
+}
+
 TEMPLATE = """<template>
+  <link rel="stylesheet" href="{font_url}" media="print" onload="this.media='all'">
   <style>
     #root {{
       position: absolute;
@@ -56,29 +125,28 @@ TEMPLATE = """<template>
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
+      --base-color: {base_color};
+      --active-color: {active_color};
+      --stroke-color: {stroke_color};
     }}
     .cap-group {{
-      position: absolute;
       width: 100%;
       text-align: center;
-      font-family: "Archivo Black", Inter, sans-serif;
       font-size: {font_size}px;
-      font-weight: 900;
       line-height: 1.16;
       letter-spacing: -0.01em;
-      text-transform: uppercase;
       opacity: 0;
       visibility: hidden;
       overflow: visible;
     }}
+    .cap-band > .cap-group {{ position: absolute; }}
     .cap-word {{
       display: inline-block;
       margin: 0 9px;
-      color: {base_color};
-      -webkit-text-stroke: 10px {stroke_color};
-      paint-order: stroke fill;
-      text-shadow: 0 6px 14px rgba(0, 0, 0, 0.85);
+      color: var(--base-color);
     }}
+{preset_css}
   </style>
   <div id="root" data-composition-id="captions">
     <div id="cap-band" class="cap-band" data-layout-allow-safe-zone data-layout-allow-caption-zone data-layout-allow-overflow></div>
@@ -86,31 +154,79 @@ TEMPLATE = """<template>
   <script>
     (function () {{
       const CHUNKS = {chunks_json};
+      const preset = "{preset}";
       const band = document.getElementById("cap-band");
       const tl = gsap.timeline({{ paused: true }});
+      const colors = getComputedStyle(band);
+      const base = colors.getPropertyValue("--base-color").trim();
+      const active = colors.getPropertyValue("--active-color").trim();
+      const isDossier = preset === "dossier-editorial";
+      const isTactical = preset === "tactical-mono";
+      const isSwiss = preset === "swiss-clean";
+      const isKinetic = preset === "kinetic-punch";
 
       CHUNKS.forEach((ch, idx) => {{
         const grp = document.createElement("div");
         grp.className = "cap-group";
         grp.id = "cg-" + idx;
+        const phrase = isDossier ? document.createElement("span") : grp;
+        if (isDossier) {{
+          phrase.className = "cap-phrase";
+          grp.appendChild(phrase);
+        }}
         const spans = ch.words.map((tok) => {{
           const sp = document.createElement("span");
           sp.className = "cap-word";
+          const isNumeric = /[0-9]/.test(tok.w);
+          if ((isDossier || isTactical) && isNumeric) sp.classList.add("cap-numeric");
           sp.textContent = tok.w;
-          grp.appendChild(sp);
-          return {{ sp, s: tok.s, e: tok.e }};
+          phrase.appendChild(sp);
+          return {{ sp, s: tok.s, e: tok.e, isNumeric }};
         }});
-        band.appendChild(grp);
+        if (isSwiss) {{
+          const mask = document.createElement("div");
+          mask.className = "cap-mask";
+          mask.appendChild(grp);
+          band.appendChild(mask);
+        }} else {{
+          band.appendChild(grp);
+        }}
 
         tl.set(grp, {{ visibility: "visible" }}, ch.show_s);
-        tl.fromTo(grp, {{ opacity: 0 }}, {{ opacity: 1, duration: 0.05 }}, ch.show_s);
+        if (isKinetic) {{
+          tl.fromTo(grp, {{ opacity: 0 }}, {{ opacity: 1, duration: 0.05 }}, ch.show_s);
+        }} else {{
+          tl.set(grp, {{ opacity: 1 }}, ch.show_s);
+        }}
+        if (isDossier) {{
+          tl.fromTo(phrase, {{ clipPath: "inset(0 100% 0 0)" }},
+            {{ clipPath: "inset(0 0% 0 0)", duration: 0.12, ease: "power3.out" }}, ch.show_s);
+        }}
+        if (isSwiss) {{
+          tl.fromTo(spans.map(({{ sp }}) => sp), {{ yPercent: 100 }},
+            {{ yPercent: 0, duration: 0.14, ease: "expo.out" }}, ch.show_s);
+        }}
 
-        spans.forEach((wObj) => {{
-          tl.to(wObj.sp, {{ color: "{active_color}", y: -6, duration: 0.04 }}, wObj.s);
-          tl.to(wObj.sp, {{ color: "{base_color}", y: 0, duration: 0.05 }}, wObj.e);
+        spans.forEach(({{ sp, s, e, isNumeric }}) => {{
+          if (isKinetic) {{
+            tl.to(sp, {{ color: active, y: -6, duration: 0.04 }}, s);
+            tl.to(sp, {{ color: base, y: 0, duration: 0.05 }}, e);
+          }} else if (isTactical) {{
+            tl.fromTo(sp, {{ backgroundColor: "transparent", color: base }},
+              {{ backgroundColor: active, color: "#0b0c0e", duration: 0.04, ease: "steps(1)", immediateRender: false }}, s);
+            tl.set(sp, {{ backgroundColor: "transparent", color: base }}, e);
+          }} else if (isDossier) {{
+            tl.set(sp, {{ backgroundColor: active, color: "#0b0c0e", fontStyle: isNumeric ? "normal" : "italic" }}, s);
+            tl.set(sp, {{ backgroundColor: "transparent", color: base, fontStyle: "normal" }}, e);
+          }} else {{
+            tl.set(sp, {{ color: active }}, s);
+            tl.set(sp, {{ color: base }}, e);
+          }}
         }});
 
-        tl.to(grp, {{ opacity: 0, duration: 0.06 }}, Math.max(ch.show_s + 0.06, ch.show_e - 0.06));
+        if (isKinetic) {{
+          tl.to(grp, {{ opacity: 0, duration: 0.06 }}, Math.max(ch.show_s + 0.06, ch.show_e - 0.06));
+        }}
         tl.set(grp, {{ opacity: 0, visibility: "hidden" }}, ch.show_e);
       }});
 
@@ -183,18 +299,24 @@ def main() -> None:
     parser.add_argument("production_dir", type=Path, help="Production folder containing words.json")
     parser.add_argument("--words-json", type=Path, help="Override path to words.json")
     parser.add_argument("--out", type=Path, help="Override output path (default: <prod>/compositions/captions.html)")
+    parser.add_argument("--preset", choices=PRESETS, default="kinetic-punch", help="Caption typography and motion preset")
     parser.add_argument("--left", type=int, default=118)
     parser.add_argument("--right", type=int, default=210)
     parser.add_argument("--top", type=int, default=1180)
     parser.add_argument("--height", type=int, default=170)
     parser.add_argument("--font-size", type=int, default=54)
     parser.add_argument("--base-color", default="#f4f1ea")
-    parser.add_argument("--active-color", default="#ff6b3d")
+    parser.add_argument("--active-color", help="Override the preset's active word color")
     parser.add_argument("--stroke-color", default="#0b0c0e")
     parser.add_argument("--normalize-display", action="store_true", help="Collapse spoken acronyms (e.g. 'I-P-O' -> 'IPO')")
     parser.add_argument("--display-map", type=Path, help="Optional JSON file mapping lowercase spoken tokens to display strings")
     parser.add_argument("--dry-run", action="store_true", help="Print summary without writing file")
     args = parser.parse_args()
+    if (
+        args.left < 118 or args.right < 210 or args.left + args.right >= 1080
+        or args.top < 1180 or args.height <= 0 or args.top + args.height > 1350
+    ):
+        parser.error("Caption bounds must fit inside left 118, right 210, top 1180, height 170 on a 1080px canvas")
 
     prod = args.production_dir.resolve()
     words_path = args.words_json or (prod / "words.json")
@@ -209,6 +331,8 @@ def main() -> None:
         )
         words = normalize_spoken_display(words, extra_map=extra_map)
     chunks = build_chunks(words)
+    font_families, preset_css = PRESETS[args.preset]
+    font_url = f"https://fonts.googleapis.com/css2?family={font_families}&display=swap"
 
     html = TEMPLATE.format(
         left=args.left,
@@ -217,9 +341,12 @@ def main() -> None:
         height=args.height,
         font_size=args.font_size,
         base_color=args.base_color,
-        active_color=args.active_color,
+        active_color=args.active_color or ("#ff5a1f" if args.preset == "dossier-editorial" else "#ff6b3d"),
         stroke_color=args.stroke_color,
-        chunks_json=json.dumps(chunks, ensure_ascii=False),
+        preset=args.preset,
+        preset_css=preset_css,
+        font_url=escape(font_url, quote=True),
+        chunks_json=json.dumps(chunks, ensure_ascii=False).replace("<", r"\u003c"),
     )
 
     if args.dry_run:
