@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -140,6 +141,10 @@ def init_episode(
         if style:
             plan["format"] = style
         plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+
+    core_dir = episode_dir / "core"
+    core_dir.mkdir(exist_ok=True)
+    shutil.copy2(REPO_ROOT / "core" / "aeMotion.js", core_dir / "aeMotion.js")
 
     return {
         "slug": slug,

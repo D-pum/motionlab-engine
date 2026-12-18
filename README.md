@@ -94,6 +94,10 @@ Call the MotionLab MCP tool `generate_voice_and_captions` with `provider="eleven
 
 The provider uses Eleven Multilingual v2 to honor the requested speaking speed and reads `ELEVENLABS_API_KEY` from the process environment or the ignored project `.env`. It sends the new production's cue text to ElevenLabs, writes 48 kHz mono PCM and cue timings, and preserves `pause_after` as silence. A production with existing narration, word timings or a mix cannot be overwritten by the ElevenLabs provider. [ElevenLabs Text to Speech documentation](https://elevenlabs.io/docs/eleven-api/guides/how-to/text-to-speech/migrate-from-openai)
 
+### AE-style motion and camera
+
+New episodes include [core/aeMotion.js](core/aeMotion.js), a seek-safe virtual camera with steep motion curves, shot push, parallax, cut punches and lightweight transition blur/flash. [Camera integration and examples](docs/AE-MOTION.md).
+
 ### Optional 3D
 
 Use native HTML, CSS, SVG or Canvas for flat scenes. [Three.js camera](core/cameraRig.js) and [studio lighting](core/studioStage.js) support live WebGL scenes. For custom models or EEVEE clips install the separate [Blender and Sand3D environment](workflows/sand3d/README.md).

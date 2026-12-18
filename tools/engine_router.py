@@ -81,6 +81,14 @@ def validate_and_route(
         )
 
     provisioned_files: list[str] = []
+    if provision_core:
+        # The AE camera is additive; preserve any episode-local version.
+        src = CORE_DIR / "aeMotion.js"
+        dst = prod / "core" / src.name
+        if src.is_file() and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            provisioned_files.append(str(dst))
     if provision_core and tier_counts["tier2a"] > 0:
         dest_core = prod / "core"
         dest_core.mkdir(parents=True, exist_ok=True)

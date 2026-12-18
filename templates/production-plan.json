@@ -10,6 +10,10 @@
     "duration_s": null
   },
   "visual_finish": "",
+  "motion": {
+    "system": "aeMotion",
+    "push": 0.025
+  },
   "assets": {},
   "narration": {
     "cues": []
