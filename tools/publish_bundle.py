@@ -1,12 +1,17 @@
-"""Export an upload-ready 3-file MotionLab publish bundle with strict broadcast/IG QA."""
+"""Export MotionLab publish bundles and opt-in deliverables (clean MP4, SRT, cover PNG, post copy) with strict QA."""
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib.util
 import json
 import math
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +27,8 @@ if str(AUDITS_DIR) not in sys.path:
 from audit_audio import measure_ebur128  # noqa: E402
 from tools.hyperframes_runtime import _nvenc_available, load_hw_config  # noqa: E402
 
+HYPERFRAMES_CLI = REPO_ROOT / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"
+BUILD_CAPTIONS_PATH = REPO_ROOT / ".agents" / "skills" / "motionlab-hyperframes" / "scripts" / "build_captions_html.py"
 IG_SAFE_Y_MIN = 360
 IG_SAFE_Y_MAX = 1560
 LOUDNORM_TARGET_I = -16.0
@@ -30,7 +37,72 @@ LOUDNORM_TARGET_LRA = 11.0
 QA_MIN_LUFS = -17.0
 QA_MAX_LUFS = -15.0
 QA_MAX_TP_DBFS = -1.0
+BED_MIN_LUFS = -44.5
+BED_MAX_LUFS = -41.5
 FRAME0_MIN_MEAN_LUMA = 8.0
+
+
+def _load_build_captions_module():
+    spec = importlib.util.spec_from_file_location("motionlab_build_captions", str(BUILD_CAPTIONS_PATH))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load caption builder from {BUILD_CAPTIONS_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    ms_total = max(0, int(round(float(seconds) * 1000.0)))
+    hours, rem = divmod(ms_total, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, millis = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _strip_captions_track_html(html_text: str) -> tuple[str, bool]:
+    """Remove [data-track-kind='captions'] elements cleanly from an index.html composition."""
+    void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+    patterns = [
+        re.compile(r"<(?P<tag>[a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*\bdata-track-kind\s*=\s*[\"']captions[\"'][^>]*>", re.IGNORECASE | re.DOTALL),
+        re.compile(r"<(?P<tag>[a-zA-Z][a-zA-Z0-9:-]*)\b[^>]*\bdata-composition-src\s*=\s*[\"'][^\"']*captions\.html[\"'][^>]*>", re.IGNORECASE | re.DOTALL),
+    ]
+    out = html_text
+    removed = False
+    for pat in patterns:
+        while True:
+            match = pat.search(out)
+            if not match:
+                break
+            tag = match.group("tag").lower()
+            start_idx = match.start()
+            tag_text = match.group(0)
+            if tag in void_tags or tag_text.rstrip().endswith("/>"):
+                end_idx = match.end()
+            else:
+                depth = 1
+                pos = match.end()
+                token_re = re.compile(rf"<(/?){re.escape(tag)}\b[^>]*>", re.IGNORECASE | re.DOTALL)
+                end_idx = len(out)
+                for tok in token_re.finditer(out, pos):
+                    is_close = bool(tok.group(1))
+                    if is_close:
+                        depth -= 1
+                        if depth == 0:
+                            end_idx = tok.end()
+                            break
+                    elif not tok.group(0).rstrip().endswith("/>"):
+                        depth += 1
+            out = out[:start_idx] + out[end_idx:]
+            removed = True
+    return out, removed
 
 
 def sanitize_title(raw_title: str) -> str:
@@ -226,25 +298,29 @@ def measure_loudnorm_pass1(src_video: Path) -> dict[str, Any]:
     return _extract_loudnorm_json(proc.stderr)
 
 
-def export_normalized_mp4(src_video: Path, src_probe: dict[str, Any], out_mp4: Path) -> dict[str, Any]:
-    """Normalize audio via two-pass loudnorm and ensure 1080x1920 30fps H.264 + AAC 48kHz stereo."""
+def export_normalized_mp4(
+    src_video: Path,
+    src_probe: dict[str, Any],
+    out_mp4: Path,
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+    target_fps: float = 30.0,
+    target_i: float | None = LOUDNORM_TARGET_I,
+) -> dict[str, Any]:
+    """Normalize audio and ensure H.264 yuv420p + AAC 48kHz stereo at target geometry."""
     if not src_probe["has_video"]:
         raise RuntimeError(f"Source media has no video stream: {src_video}")
     if not src_probe["has_audio"]:
-        raise RuntimeError(f"Source media has no audio stream for two-pass loudnorm: {src_video}")
-
-    ln1 = measure_loudnorm_pass1(src_video)
-    input_i = str(ln1.get("input_i", ""))
-    if not input_i or "inf" in input_i.lower():
-        raise RuntimeError(f"Source audio is silent or unmeasurable (input_i={input_i!r}); cannot loudnorm to -16 LUFS.")
+        raise RuntimeError(f"Source media has no audio stream: {src_video}")
 
     v_info = src_probe["video"]
     video_conforms = (
         v_info.get("codec") == "h264"
-        and v_info.get("width") == 1080
-        and v_info.get("height") == 1920
+        and v_info.get("width") == target_w
+        and v_info.get("height") == target_h
         and v_info.get("pix_fmt") == "yuv420p"
-        and abs(float(v_info.get("fps") or 0.0) - 30.0) <= 0.05
+        and abs(float(v_info.get("fps") or 0.0) - target_fps) <= 0.05
     )
 
     if video_conforms:
@@ -263,31 +339,51 @@ def export_normalized_mp4(src_video: Path, src_probe: dict[str, Any], out_mp4: P
             video_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p"]
             video_mode = "libx264"
         video_args.extend([
-            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2",
-            "-r", "30",
+            "-vf", f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2",
+            "-r", f"{int(round(target_fps))}",
         ])
 
-    af = (
-        f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}"
-        f":measured_I={ln1['input_i']}"
-        f":measured_LRA={ln1['input_lra']}"
-        f":measured_TP={ln1['input_tp']}"
-        f":measured_thresh={ln1['input_thresh']}"
-        f":offset={ln1['target_offset']}"
-        f":linear=true:print_format=json"
-    )
-
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    tmp_mp4 = out_mp4.with_name(f".{out_mp4.stem}.tmp_{os.getpid()}{out_mp4.suffix}")
+    ln1 = None
+    ln2 = None
+    audio_args: list[str]
+    if target_i is not None:
+        ln1 = measure_loudnorm_pass1(src_video)
+        input_i = str(ln1.get("input_i", ""))
+        if not input_i or "inf" in input_i.lower():
+            raise RuntimeError(f"Source audio is silent or unmeasurable (input_i={input_i!r}); cannot loudnorm to {target_i} LUFS.")
+        af = (
+            f"loudnorm=I={target_i}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}"
+            f":measured_I={ln1['input_i']}"
+            f":measured_LRA={ln1['input_lra']}"
+            f":measured_TP={ln1['input_tp']}"
+            f":measured_thresh={ln1['input_thresh']}"
+            f":offset={ln1['target_offset']}"
+            f":linear=true:print_format=json"
+        )
+        audio_args = ["-af", af]
+    else:
+        audio_args = []
+
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-i", str(src_video),
         *video_args,
-        "-af", af,
+        *audio_args,
         "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
         "-movflags", "+faststart",
-        str(out_mp4),
+        str(tmp_mp4),
     ]
-    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
-    ln2 = _extract_loudnorm_json(proc.stderr)
+    try:
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+        if target_i is not None:
+            ln2 = _extract_loudnorm_json(proc.stderr)
+        os.replace(tmp_mp4, out_mp4)
+    except Exception:
+        if tmp_mp4.exists():
+            tmp_mp4.unlink(missing_ok=True)
+        raise
+
     return {
         "video_mode": video_mode,
         "loudnorm_pass1": ln1,
@@ -352,26 +448,75 @@ def check_png_ig_safe(png_path: Path) -> dict[str, Any]:
     }
 
 
-def export_thumbnail(mp4_path: Path, thumb_time_s: float, out_png: Path, check_ig_safe: bool) -> dict[str, Any]:
-    """Extract a 1080x1920 PNG thumbnail at thumb_time_s and optionally verify IG 4:5 safe framing."""
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-v", "error", "-ss", f"{thumb_time_s:.3f}",
-            "-i", str(mp4_path), "-frames:v", "1",
-            "-vf", "scale=1080:1920", "-pix_fmt", "rgb24", "-c:v", "png",
-            str(out_png),
-        ],
-        stdin=subprocess.DEVNULL,
-        check=True,
-    )
-    meta = probe_media(out_png)
-    w, h = meta["video"].get("width"), meta["video"].get("height")
-    ig_report = check_png_ig_safe(out_png) if check_ig_safe else None
+def export_thumbnail(
+    mp4_path: Path,
+    thumb_time_s: float,
+    out_png: Path,
+    check_ig_safe: bool,
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> dict[str, Any]:
+    """Extract a full-resolution PNG cover frame at thumb_time_s with atomic staging and non-black/IG checks."""
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    tmp_png = out_png.with_name(f".{out_png.stem}.tmp_{os.getpid()}{out_png.suffix}")
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error", "-ss", f"{thumb_time_s:.3f}",
+                "-i", str(mp4_path), "-frames:v", "1",
+                "-vf", f"scale={target_w}:{target_h}", "-pix_fmt", "rgb24", "-c:v", "png",
+                str(tmp_png),
+            ],
+            stdin=subprocess.DEVNULL,
+            check=True,
+        )
+        meta = probe_media(tmp_png)
+        w, h = meta["video"].get("width"), meta["video"].get("height")
+        raw = subprocess.check_output(
+            ["ffmpeg", "-v", "error", "-i", str(tmp_png), "-vf", "format=gray", "-f", "rawvideo", "-"],
+            stdin=subprocess.DEVNULL,
+        )
+        arr = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+        mean_luma = float(np.mean(arr)) if arr.size else 0.0
+        p95_luma = float(np.percentile(arr, 95)) if arr.size else 0.0
+        cover_lit = mean_luma > FRAME0_MIN_MEAN_LUMA or p95_luma > 12.0
+        if not cover_lit:
+            raise RuntimeError(
+                f"Selected cover frame at {thumb_time_s:.2f}s is dark/black (mean={mean_luma:.2f}, p95={p95_luma:.2f})"
+            )
+
+        if check_ig_safe:
+            if w == 1080 and h == 1920:
+                ig_report = check_png_ig_safe(tmp_png)
+            else:
+                ig_report = {
+                    "passed": True,
+                    "skipped": True,
+                    "reason": f"IG 4:5 portrait crop check skipped for non-portrait cover ({w}x{h})",
+                }
+        else:
+            ig_report = None
+
+        if w != target_w or h != target_h:
+            raise RuntimeError(f"Cover frame dimensions {w}x{h} != expected {target_w}x{target_h}")
+        if isinstance(ig_report, dict) and not ig_report.get("passed", False):
+            raise RuntimeError("; ".join(ig_report.get("failures") or ["Cover frame failed IG 4:5 safe check"]))
+
+        os.replace(tmp_png, out_png)
+    except Exception:
+        if tmp_png.exists():
+            tmp_png.unlink(missing_ok=True)
+        raise
+
     return {
         "path": str(out_png),
         "thumb_time_s": thumb_time_s,
         "width": w,
         "height": h,
+        "mean_luma": round(mean_luma, 3),
+        "p95_luma": round(p95_luma, 3),
+        "cover_lit": cover_lit,
         "size_bytes": out_png.stat().st_size,
         "ig_safe": ig_report,
     }
@@ -430,8 +575,335 @@ def export_metadata_txt(
         str(promise_ts),
         "",
     ]
-    out_txt.write_text("\n".join(lines), encoding="utf-8")
+    out_txt.parent.mkdir(parents=True, exist_ok=True)
+    tmp_txt = out_txt.with_name(f".{out_txt.stem}.tmp_{os.getpid()}{out_txt.suffix}")
+    tmp_txt.write_text("\n".join(lines), encoding="utf-8")
+    os.replace(tmp_txt, out_txt)
     return out_txt
+
+
+def export_post_copy_txt(
+    ep_meta: dict[str, Any],
+    out_txt: Path,
+    *,
+    duration_s: float,
+    thumb_time_s: float,
+    platform: str,
+    bundle_dir: Path,
+) -> dict[str, Any]:
+    """Write or safely update post copy TXT while preserving manual edits on rerun."""
+    hash_file = bundle_dir / ".bundle_hashes.json"
+    hashes: dict[str, Any] = _read_json_if_exists(hash_file)
+    prior_gen_sha = hashes.get("txt_generated_sha256")
+    if out_txt.is_file() and prior_gen_sha:
+        current_sha = _sha256_file(out_txt)
+        if current_sha != prior_gen_sha:
+            return {
+                "path": str(out_txt),
+                "size_bytes": out_txt.stat().st_size,
+                "sha256": current_sha,
+                "preserved_user_edits": True,
+            }
+
+    export_metadata_txt(
+        ep_meta,
+        out_txt,
+        duration_s=duration_s,
+        thumb_time_s=thumb_time_s,
+        platform=platform,
+    )
+    new_sha = _sha256_file(out_txt)
+    hashes["txt_generated_sha256"] = new_sha
+    hash_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp_hash = hash_file.with_name(f".bundle_hashes.tmp_{os.getpid()}.json")
+    tmp_hash.write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_hash, hash_file)
+    return {
+        "path": str(out_txt),
+        "size_bytes": out_txt.stat().st_size,
+        "sha256": new_sha,
+        "preserved_user_edits": False,
+    }
+
+
+def export_srt_file(
+    ep_dir: Path,
+    out_srt: Path,
+    *,
+    master_duration_s: float,
+) -> dict[str, Any]:
+    """Export UTF-8 SRT captions from words.json using build_captions_html.build_chunks."""
+    words_path = ep_dir / "words.json"
+    if not words_path.is_file():
+        raise RuntimeError(f"Cannot export SRT captions: missing words.json in {ep_dir} (unvoiced episode?)")
+    raw_words = json.loads(words_path.read_text(encoding="utf-8"))
+    if not isinstance(raw_words, list) or not raw_words:
+        raise RuntimeError(f"Cannot export SRT captions: empty words.json in {ep_dir}")
+
+    cap_mod = _load_build_captions_module()
+    plan = _read_json_if_exists(ep_dir / "production-plan.json")
+    norm_flag = plan.get("normalize_display", True)
+    words = cap_mod.normalize_spoken_display(raw_words) if norm_flag else raw_words
+    chunks = cap_mod.build_chunks(words)
+    if not chunks:
+        raise RuntimeError(f"build_chunks produced zero subtitle cues for {ep_dir}")
+
+    max_end = max(0.05, float(master_duration_s))
+    cues: list[dict[str, Any]] = []
+    prev_end = 0.0
+    for idx, ch in enumerate(chunks, start=1):
+        text = " ".join(str(tok.get("w", "")).strip() for tok in ch.get("words", []) if str(tok.get("w", "")).strip()).strip()
+        if not text:
+            continue
+        raw_s = float(ch.get("show_s", ch.get("s", 0.0)))
+        raw_e = float(ch.get("show_e", ch.get("e", raw_s + 0.1)))
+        start = max(prev_end, round(raw_s, 3), 0.0)
+        if idx < len(chunks):
+            next_raw_s = float(chunks[idx].get("show_s", chunks[idx].get("s", raw_e)))
+            # Keep non-overlapping monotonic cue boundaries across adjacent subtitle phrases.
+            ceiling = max(start + 0.05, min(max_end, round(next_raw_s, 3)))
+        else:
+            ceiling = max_end + 0.02
+        end = round(min(raw_e, ceiling), 3)
+        if end <= start:
+            end = round(min(max_end + 0.02, start + max(0.05, float(ch.get("e", start + 0.1)) - float(ch.get("s", start)))), 3)
+        if end <= start or start >= max_end + 0.02:
+            raise RuntimeError(f"Invalid subtitle cue timing at cue #{idx}: start={start:.3f}, end={end:.3f}, master={master_duration_s:.3f}")
+        if cues and start < cues[-1]["end"] - 1e-6:
+            raise RuntimeError(f"Overlapping SRT cues at cue #{idx}: {start:.3f} < prev {cues[-1]['end']:.3f}")
+        cues.append({"index": idx, "start": start, "end": end, "text": text})
+        prev_end = end
+
+    if not cues:
+        raise RuntimeError(f"No valid SRT cues generated from {words_path}")
+
+    final_word = str(words[-1].get("w", "")).strip()
+    if final_word and final_word not in cues[-1]["text"]:
+        raise RuntimeError(f"Final spoken token {final_word!r} missing from final SRT cue {cues[-1]['text']!r}")
+
+    srt_blocks = [
+        f"{cue['index']}\n{_format_srt_timestamp(cue['start'])} --> {_format_srt_timestamp(cue['end'])}\n{cue['text']}\n"
+        for cue in cues
+    ]
+    out_srt.parent.mkdir(parents=True, exist_ok=True)
+    tmp_srt = out_srt.with_name(f".{out_srt.stem}.tmp_{os.getpid()}{out_srt.suffix}")
+    try:
+        tmp_srt.write_text("\n".join(srt_blocks), encoding="utf-8")
+        os.replace(tmp_srt, out_srt)
+    except Exception:
+        if tmp_srt.exists():
+            tmp_srt.unlink(missing_ok=True)
+        raise
+
+    return {
+        "path": str(out_srt),
+        "cue_count": len(cues),
+        "word_count": len(words),
+        "last_end_s": cues[-1]["end"],
+        "final_word": final_word,
+        "size_bytes": out_srt.stat().st_size,
+    }
+
+
+def _verify_clean_caption_diff(
+    captioned_mp4: Path,
+    clean_mp4: Path,
+    ep_dir: Path,
+    width: int,
+    height: int,
+    duration_s: float,
+) -> dict[str, Any]:
+    """Compare clean vs captioned master inside the caption band and verify caption glyphs were removed cleanly."""
+    words_path = ep_dir / "words.json"
+    if not words_path.is_file():
+        return {"verified": True, "skipped": True, "reason": "No words.json in episode"}
+    words = json.loads(words_path.read_text(encoding="utf-8"))
+    if not isinstance(words, list) or not words:
+        return {"verified": True, "skipped": True, "reason": "Empty words.json"}
+
+    anchors = [0.25, 0.50, 0.72]
+    sample_times: list[float] = []
+    for frac in anchors:
+        tok = words[min(len(words) - 1, max(0, int(len(words) * frac)))]
+        t_mid = round((float(tok["s"]) + float(tok["e"])) * 0.5, 3)
+        if 0.08 <= t_mid <= max(0.1, duration_s - 0.1):
+            sample_times.append(t_mid)
+    if not sample_times:
+        sample_times = [round(duration_s * 0.5, 3)]
+
+    y0 = int(round(height * 0.58)) if height >= width else int(round(height * 0.72))
+    band_h = max(64, int(round(height * 0.14)) if height >= width else int(round(height * 0.24)))
+    art_h = max(64, int(round(height * 0.50)))
+
+    best_changed = 0
+    best_max_diff = 0.0
+    min_art_mae = 999.0
+
+    for t in sample_times:
+        raw_cap = subprocess.check_output(
+            ["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(captioned_mp4), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"],
+            stdin=subprocess.DEVNULL,
+        )
+        raw_cln = subprocess.check_output(
+            ["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(clean_mp4), "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"],
+            stdin=subprocess.DEVNULL,
+        )
+        if len(raw_cap) != width * height or len(raw_cln) != width * height:
+            continue
+        arr_cap = np.frombuffer(raw_cap, dtype=np.uint8).reshape((height, width)).astype(np.float32)
+        arr_cln = np.frombuffer(raw_cln, dtype=np.uint8).reshape((height, width)).astype(np.float32)
+        band_diff = np.abs(arr_cap[y0 : min(height, y0 + band_h), :] - arr_cln[y0 : min(height, y0 + band_h), :])
+        art_diff = np.abs(arr_cap[:art_h, :] - arr_cln[:art_h, :])
+        changed_px = int(np.sum(band_diff > 18.0))
+        max_diff = float(np.max(band_diff)) if band_diff.size else 0.0
+        art_mae = float(np.mean(art_diff)) if art_diff.size else 0.0
+        best_changed = max(best_changed, changed_px)
+        best_max_diff = max(best_max_diff, max_diff)
+        min_art_mae = min(min_art_mae, art_mae)
+
+    verified = best_changed >= 20 and best_max_diff >= 18.0 and min_art_mae <= 14.0
+    if not verified:
+        raise RuntimeError(
+            f"Clean MP4 caption-removal check failed: changed_caption_px={best_changed}, "
+            f"max_diff={best_max_diff:.1f}, artwork_mae={min_art_mae:.2f}"
+        )
+    return {
+        "verified": True,
+        "skipped": False,
+        "sample_times_s": sample_times,
+        "caption_band_changed_px": best_changed,
+        "caption_band_max_diff": round(best_max_diff, 2),
+        "artwork_mae": round(min_art_mae, 3),
+    }
+
+
+def export_clean_mp4(
+    ep_dir: Path,
+    src_video: Path,
+    src_probe: dict[str, Any],
+    out_clean_mp4: Path,
+    *,
+    audio_mode: str = "voice_mix",
+) -> dict[str, Any]:
+    """Render clean caption-free MP4 via isolated HyperFrames stage without modifying master or index.html."""
+    index_path = ep_dir / "index.html"
+    if not index_path.is_file():
+        raise FileNotFoundError(f"Cannot render clean MP4: index.html not found in {ep_dir}")
+    if not HYPERFRAMES_CLI.is_file():
+        raise FileNotFoundError(f"HyperFrames CLI not found at {HYPERFRAMES_CLI}")
+
+    src_html = index_path.read_text(encoding="utf-8")
+    clean_html, removed_captions = _strip_captions_track_html(src_html)
+    has_cap_ref = ("captions.html" in src_html.lower()) or ('data-track-kind="captions"' in src_html.lower()) or ("data-track-kind='captions'" in src_html.lower())
+    if has_cap_ref and not removed_captions:
+        raise RuntimeError(f"index.html in {ep_dir} contains caption references that could not be cleanly stripped.")
+
+    v_src = src_probe["video"]
+    target_w = int(v_src.get("width") or 1080)
+    target_h = int(v_src.get("height") or 1920)
+    target_fps = float(v_src.get("fps") or 30.0)
+    target_i = LOUDNORM_TARGET_I if audio_mode == "voice_mix" else None
+
+    hw = load_hw_config()
+    gpu_flags: list[str] = []
+    if hw.get("encoder", {}).get("hyperframes_gpu"):
+        gpu_flags.append("--gpu")
+    if hw.get("chromium", {}).get("browser_gpu"):
+        gpu_flags.append("--browser-gpu")
+    workers = str(hw.get("chromium", {}).get("workers", 2))
+    kf = str(hw.get("encoder", {}).get("keyframe_interval_s", 2))
+
+    out_clean_mp4.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ml_clean_") as tmp_root:
+        stage_dir = Path(tmp_root) / ep_dir.name
+        stage_dir.mkdir(parents=True, exist_ok=True)
+
+        for rel_dir in ("compositions", "core", "assets"):
+            src_sub = ep_dir / rel_dir
+            if src_sub.is_dir():
+                shutil.copytree(src_sub, stage_dir / rel_dir, dirs_exist_ok=True)
+        for rel_file in ("hyperframes.json", "mix.wav", "words.json", "voice_timings.json", "production-plan.json", "sound.py"):
+            src_f = ep_dir / rel_file
+            if src_f.is_file():
+                shutil.copy2(src_f, stage_dir / rel_file)
+
+        (stage_dir / "index.html").write_text(clean_html, encoding="utf-8")
+        raw_clean = Path(tmp_root) / f"{ep_dir.name}_raw_clean.mp4"
+        staged_clean = out_clean_mp4.with_name(f".{out_clean_mp4.stem}.tmp_{os.getpid()}{out_clean_mp4.suffix}")
+
+        try:
+            proc = subprocess.run(
+                [
+                    "node", str(HYPERFRAMES_CLI), "render",
+                    "--quality", "delivery",
+                    "--fps", str(int(round(target_fps))),
+                    "--workers", workers,
+                    "--keyframe-interval", kf,
+                    *gpu_flags,
+                    "-o", str(raw_clean),
+                ],
+                cwd=stage_dir,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0 or not raw_clean.is_file():
+                raise RuntimeError(f"HyperFrames clean render failed (exit={proc.returncode}):\n{proc.stderr}\n{proc.stdout}")
+
+            raw_probe = probe_media(raw_clean)
+            encode_info = export_normalized_mp4(
+                raw_clean,
+                raw_probe,
+                staged_clean,
+                target_w=target_w,
+                target_h=target_h,
+                target_fps=target_fps,
+                target_i=target_i,
+            )
+            clean_probe = probe_media(staged_clean)
+            clean_v = clean_probe["video"]
+            clean_a = clean_probe["audio"]
+            if clean_v.get("width") != target_w or clean_v.get("height") != target_h:
+                raise RuntimeError(f"Clean MP4 size {clean_v.get('width')}x{clean_v.get('height')} != {target_w}x{target_h}")
+            if clean_v.get("pix_fmt") != "yuv420p" or clean_v.get("codec") != "h264":
+                raise RuntimeError(f"Clean MP4 stream format mismatch: {clean_v}")
+            if clean_a.get("sample_rate") != 48000 or clean_a.get("channels") != 2:
+                raise RuntimeError(f"Clean MP4 audio stream mismatch: {clean_a}")
+            if abs(clean_probe["duration_s"] - src_probe["duration_s"]) > 0.25:
+                raise RuntimeError(
+                    f"Clean MP4 duration {clean_probe['duration_s']:.3f}s drifted from master {src_probe['duration_s']:.3f}s"
+                )
+
+            loudness = measure_ebur128(staged_clean)
+            lufs = loudness["integrated_lufs"]
+            if audio_mode == "voice_mix":
+                if not math.isfinite(lufs) or not (QA_MIN_LUFS <= lufs <= QA_MAX_LUFS):
+                    raise RuntimeError(f"Clean MP4 loudness {lufs:.2f} LUFS outside [{QA_MIN_LUFS}, {QA_MAX_LUFS}]")
+            elif audio_mode == "bed":
+                if not math.isfinite(lufs) or not (BED_MIN_LUFS <= lufs <= BED_MAX_LUFS):
+                    raise RuntimeError(f"Clean MP4 bed loudness {lufs:.2f} LUFS outside [{BED_MIN_LUFS}, {BED_MAX_LUFS}]")
+
+            diff_report = (
+                _verify_clean_caption_diff(src_video, staged_clean, ep_dir, target_w, target_h, src_probe["duration_s"])
+                if removed_captions
+                else {"verified": True, "skipped": True, "reason": "No caption track in index.html"}
+            )
+            os.replace(staged_clean, out_clean_mp4)
+        except Exception:
+            if staged_clean.exists():
+                staged_clean.unlink(missing_ok=True)
+            raise
+
+    return {
+        "path": str(out_clean_mp4),
+        "caption_track_stripped": removed_captions,
+        "encode": encode_info,
+        "ffprobe": clean_probe,
+        "loudness": loudness,
+        "caption_diff_check": diff_report,
+        "size_bytes": out_clean_mp4.stat().st_size,
+    }
 
 
 def check_frame0_and_blackdetect(mp4_path: Path) -> dict[str, Any]:
@@ -476,8 +948,12 @@ def run_qa_gate(
     *,
     platform: str,
     thumb_report: dict[str, Any],
+    expected_w: int = 1080,
+    expected_h: int = 1920,
+    expected_fps: float = 30.0,
+    audio_mode: str = "voice_mix",
 ) -> dict[str, Any]:
-    """Execute strict broadcast + IG Reels QA checks on all 3 bundle files."""
+    """Execute strict broadcast + platform QA checks on all 3 bundle files."""
     failures: list[str] = []
     warnings: list[str] = []
 
@@ -492,10 +968,10 @@ def run_qa_gate(
 
     if v.get("codec") != "h264":
         failures.append(f"Expected H.264 video codec, got {v.get('codec')}")
-    if v.get("width") != 1080 or v.get("height") != 1920:
-        failures.append(f"Expected resolution 1080x1920, got {v.get('width')}x{v.get('height')}")
-    if abs(float(v.get("fps") or 0.0) - 30.0) > 0.05:
-        failures.append(f"Expected 30 fps, got {v.get('fps')}")
+    if v.get("width") != expected_w or v.get("height") != expected_h:
+        failures.append(f"Expected resolution {expected_w}x{expected_h}, got {v.get('width')}x{v.get('height')}")
+    if abs(float(v.get("fps") or 0.0) - expected_fps) > 0.05:
+        failures.append(f"Expected {expected_fps:.0f} fps, got {v.get('fps')}")
     if dur <= 0.0 or dur > 90.0:
         failures.append(f"Duration {dur:.2f}s outside allowed (0, 90.0]s ceiling")
     elif platform in ("ig", "both") and not (28.0 <= dur <= 42.0):
@@ -522,13 +998,21 @@ def run_qa_gate(
     loudness = measure_ebur128(mp4_path)
     i_lufs = loudness["integrated_lufs"]
     tp_dbfs = loudness["true_peak_dbfs"]
-    if not math.isfinite(i_lufs) or not (QA_MIN_LUFS <= i_lufs <= QA_MAX_LUFS):
-        failures.append(f"Integrated loudness {i_lufs:.2f} LUFS outside [{QA_MIN_LUFS:.1f}, {QA_MAX_LUFS:.1f}] LUFS")
-    if not math.isfinite(tp_dbfs) or tp_dbfs > QA_MAX_TP_DBFS:
-        failures.append(f"True peak {tp_dbfs:.2f} dBTP exceeds {QA_MAX_TP_DBFS:.1f} dBTP")
+    if audio_mode == "voice_mix":
+        if not math.isfinite(i_lufs) or not (QA_MIN_LUFS <= i_lufs <= QA_MAX_LUFS):
+            failures.append(f"Integrated loudness {i_lufs:.2f} LUFS outside [{QA_MIN_LUFS:.1f}, {QA_MAX_LUFS:.1f}] LUFS")
+        if not math.isfinite(tp_dbfs) or tp_dbfs > QA_MAX_TP_DBFS:
+            failures.append(f"True peak {tp_dbfs:.2f} dBTP exceeds {QA_MAX_TP_DBFS:.1f} dBTP")
+    elif audio_mode == "bed":
+        if not math.isfinite(i_lufs) or not (BED_MIN_LUFS <= i_lufs <= BED_MAX_LUFS):
+            failures.append(f"Bed integrated loudness {i_lufs:.2f} LUFS outside [{BED_MIN_LUFS:.1f}, {BED_MAX_LUFS:.1f}] LUFS")
+        if not math.isfinite(tp_dbfs) or tp_dbfs > QA_MAX_TP_DBFS:
+            failures.append(f"True peak {tp_dbfs:.2f} dBTP exceeds {QA_MAX_TP_DBFS:.1f} dBTP")
 
-    if thumb_report.get("width") != 1080 or thumb_report.get("height") != 1920:
-        failures.append(f"Thumbnail dimensions must be 1080x1920, got {thumb_report.get('width')}x{thumb_report.get('height')}")
+    if thumb_report.get("width") != expected_w or thumb_report.get("height") != expected_h:
+        failures.append(
+            f"Thumbnail dimensions must be {expected_w}x{expected_h}, got {thumb_report.get('width')}x{thumb_report.get('height')}"
+        )
     ig_safe = thumb_report.get("ig_safe")
     if isinstance(ig_safe, dict) and not ig_safe.get("passed", False):
         failures.extend(ig_safe.get("failures", ["Thumbnail failed IG 4:5 center-safe check"]))
@@ -543,9 +1027,9 @@ def run_qa_gate(
         "loudness": loudness,
         "thumbnail": thumb_report,
         "files": {
-            "mp4": {"path": str(mp4_path), "size_bytes": mp4_path.stat().st_size},
-            "png": {"path": str(png_path), "size_bytes": png_path.stat().st_size},
-            "txt": {"path": str(txt_path), "size_bytes": txt_path.stat().st_size},
+            "mp4": {"path": str(mp4_path), "size_bytes": mp4_path.stat().st_size if mp4_path.is_file() else 0},
+            "png": {"path": str(png_path), "size_bytes": png_path.stat().st_size if png_path.is_file() else 0},
+            "txt": {"path": str(txt_path), "size_bytes": txt_path.stat().st_size if txt_path.is_file() else 0},
         },
     }
 
@@ -558,43 +1042,163 @@ def build_publish_bundle(
     platform: str = "ig",
     out_root: Path | None = None,
     check_ig_safe: bool = False,
+    clean_mp4: bool = False,
+    srt: bool = False,
+    cover: bool = False,
+    post_copy: bool = False,
+    master_bundle: bool = False,
 ) -> dict[str, Any]:
-    """Build the 3-file publish bundle in exports/<Safe_Title>/ and run broadcast/IG QA."""
+    """Build either the default 3-file publish bundle or strictly requested opt-in deliverables."""
     ep_dir = episode_dir.resolve()
     if not ep_dir.is_dir():
         raise FileNotFoundError(f"Episode directory not found: {ep_dir}")
 
     src_video = find_episode_video(ep_dir)
     src_probe = probe_media(src_video)
+    src_v = src_probe["video"]
+    target_w = int(src_v.get("width") or 1080)
+    target_h = int(src_v.get("height") or 1920)
+    target_fps = float(src_v.get("fps") or 30.0)
     ep_meta = load_episode_metadata(ep_dir, title_override=title)
     safe_title = ep_meta["safe_title"]
+    plan_audio_mode = str(ep_meta["plan"].get("audio_mode") or ("bed" if ep_meta["plan"].get("voiced") is False else "voice_mix"))
+    target_i = LOUDNORM_TARGET_I if plan_audio_mode == "voice_mix" else None
 
     bundle_dir = (out_root or (REPO_ROOT / "exports")).resolve() / safe_title
     bundle_dir.mkdir(parents=True, exist_ok=True)
-    out_mp4 = bundle_dir / f"{safe_title}.mp4"
-    out_png = bundle_dir / f"{safe_title}.png"
-    out_txt = bundle_dir / f"{safe_title}.txt"
-
     chosen_thumb_time = resolve_thumb_time(src_probe["duration_s"], thumb_time, ep_meta)
-    encode_info = export_normalized_mp4(src_video, src_probe, out_mp4)
-    thumb_report = export_thumbnail(out_mp4, chosen_thumb_time, out_png, check_ig_safe=check_ig_safe)
-    export_metadata_txt(
-        ep_meta,
-        out_txt,
-        duration_s=src_probe["duration_s"],
-        thumb_time_s=chosen_thumb_time,
-        platform=platform,
-    )
-    qa = run_qa_gate(out_mp4, out_png, out_txt, platform=platform, thumb_report=thumb_report)
+
+    extras_flags = {"clean_mp4": clean_mp4, "srt": srt, "cover": cover, "post_copy": post_copy}
+    extras_only = any(extras_flags.values()) and not master_bundle
+
+    if not extras_only:
+        out_mp4 = bundle_dir / f"{safe_title}.mp4"
+        out_png = bundle_dir / f"{safe_title}.png"
+        out_txt = bundle_dir / f"{safe_title}.txt"
+        encode_info = export_normalized_mp4(
+            src_video,
+            src_probe,
+            out_mp4,
+            target_w=target_w,
+            target_h=target_h,
+            target_fps=target_fps,
+            target_i=target_i,
+        )
+        thumb_report = export_thumbnail(
+            out_mp4,
+            chosen_thumb_time,
+            out_png,
+            check_ig_safe=check_ig_safe,
+            target_w=target_w,
+            target_h=target_h,
+        )
+        txt_info = export_post_copy_txt(
+            ep_meta,
+            out_txt,
+            duration_s=src_probe["duration_s"],
+            thumb_time_s=chosen_thumb_time,
+            platform=platform,
+            bundle_dir=bundle_dir,
+        )
+        qa = run_qa_gate(
+            out_mp4,
+            out_png,
+            out_txt,
+            platform=platform,
+            thumb_report=thumb_report,
+            expected_w=target_w,
+            expected_h=target_h,
+            expected_fps=target_fps,
+            audio_mode=plan_audio_mode,
+        )
+        output_files: dict[str, Any] = {
+            "mp4": str(out_mp4),
+            "png": str(out_png),
+            "txt": str(out_txt),
+        }
+        extras_reports: dict[str, Any] = {}
+        if any(extras_flags.values()):
+            if clean_mp4:
+                clean_rep = export_clean_mp4(
+                    ep_dir, src_video, src_probe, bundle_dir / f"{safe_title}_clean.mp4", audio_mode=plan_audio_mode
+                )
+                extras_reports["clean_mp4"] = clean_rep
+                output_files["clean_mp4"] = clean_rep["path"]
+            if srt:
+                srt_rep = export_srt_file(ep_dir, bundle_dir / f"{safe_title}.srt", master_duration_s=src_probe["duration_s"])
+                extras_reports["srt"] = srt_rep
+                output_files["srt"] = srt_rep["path"]
+        return {
+            "mode": "default_bundle" if not any(extras_flags.values()) else "master_plus_extras",
+            "episode_dir": str(ep_dir),
+            "source_video": str(src_video),
+            "bundle_dir": str(bundle_dir),
+            "title": ep_meta["display_title"],
+            "safe_title": safe_title,
+            "encode": encode_info,
+            "post_copy": txt_info,
+            "extras": extras_reports,
+            "output_files": output_files,
+            "qa": qa,
+        }
+
+    # Opt-in deliverables mode: create ONLY requested outputs cleanly and atomically.
+    extras_reports = {}
+    output_files = {}
+    failures: list[str] = []
+
+    if clean_mp4:
+        clean_rep = export_clean_mp4(
+            ep_dir, src_video, src_probe, bundle_dir / f"{safe_title}_clean.mp4", audio_mode=plan_audio_mode
+        )
+        extras_reports["clean_mp4"] = clean_rep
+        output_files["clean_mp4"] = clean_rep["path"]
+
+    if srt:
+        srt_rep = export_srt_file(ep_dir, bundle_dir / f"{safe_title}.srt", master_duration_s=src_probe["duration_s"])
+        extras_reports["srt"] = srt_rep
+        output_files["srt"] = srt_rep["path"]
+
+    if cover:
+        cover_rep = export_thumbnail(
+            src_video,
+            chosen_thumb_time,
+            bundle_dir / f"{safe_title}.png",
+            check_ig_safe=check_ig_safe,
+            target_w=target_w,
+            target_h=target_h,
+        )
+        extras_reports["cover"] = cover_rep
+        output_files["cover"] = cover_rep["path"]
+
+    if post_copy:
+        copy_rep = export_post_copy_txt(
+            ep_meta,
+            bundle_dir / f"{safe_title}.txt",
+            duration_s=src_probe["duration_s"],
+            thumb_time_s=chosen_thumb_time,
+            platform=platform,
+            bundle_dir=bundle_dir,
+        )
+        extras_reports["post_copy"] = copy_rep
+        output_files["post_copy"] = copy_rep["path"]
 
     return {
+        "mode": "extras_bundle",
+        "requested_outputs": [k for k, enabled in extras_flags.items() if enabled],
         "episode_dir": str(ep_dir),
         "source_video": str(src_video),
         "bundle_dir": str(bundle_dir),
         "title": ep_meta["display_title"],
         "safe_title": safe_title,
-        "encode": encode_info,
-        "qa": qa,
+        "extras": extras_reports,
+        "output_files": output_files,
+        "qa": {
+            "passed": len(failures) == 0,
+            "platform": platform,
+            "failures": failures,
+            "files": {k: {"path": p, "size_bytes": Path(p).stat().st_size} for k, p in output_files.items()},
+        },
     }
 
 
@@ -606,6 +1210,11 @@ def main() -> None:
     parser.add_argument("--platform", choices=["ig", "yt", "both"], default="ig", help="Target distribution platform")
     parser.add_argument("--out-root", type=Path, default=None, help="Output root directory (default: exports/)")
     parser.add_argument("--check-ig-safe", action="store_true", help="Verify thumbnail focal weight inside IG 4:5 safe band")
+    parser.add_argument("--clean-mp4", action="store_true", help="Export clean caption-free MP4 rendered directly from HyperFrames")
+    parser.add_argument("--srt", action="store_true", help="Export UTF-8 SRT subtitles from words.json")
+    parser.add_argument("--cover", action="store_true", help="Export PNG cover thumbnail")
+    parser.add_argument("--post-copy", action="store_true", help="Export post copy TXT (preserving user edits on rerun)")
+    parser.add_argument("--master-bundle", action="store_true", help="Also build the full 3-file master bundle alongside any extras flags")
     parser.add_argument("--strict", action="store_true", help="Exit non-zero if any QA check fails")
     parser.add_argument("--json-out", type=Path, default=None, help="Optional path to save full JSON report")
     args = parser.parse_args()
@@ -618,6 +1227,11 @@ def main() -> None:
             platform=args.platform,
             out_root=args.out_root,
             check_ig_safe=args.check_ig_safe,
+            clean_mp4=args.clean_mp4,
+            srt=args.srt,
+            cover=args.cover,
+            post_copy=args.post_copy,
+            master_bundle=args.master_bundle,
         )
     except Exception as exc:
         err_report = {"qa": {"passed": False, "failures": [str(exc)]}, "error": str(exc)}

@@ -1,0 +1,100 @@
+{
+  "results": [
+    {
+      "style_id": "3d/low-poly-world",
+      "audit_passed": true,
+      "material_warnings": [],
+      "portrait": {
+        "clip": "docs/style-library/examples/clips/3d__low-poly-world.mp4",
+        "width": 1080,
+        "height": 1920,
+        "nb_frames": "150",
+        "render_s": 14.71,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "landscape": {
+        "clip": "docs/style-library/examples/clips/3d__low-poly-world_landscape.mp4",
+        "width": 1920,
+        "height": 1080,
+        "nb_frames": "150",
+        "render_s": 15.54,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "preview": "docs/style-library/previews/3d/low-poly-world.jpg"
+    },
+    {
+      "style_id": "3d/data-city",
+      "audit_passed": true,
+      "material_warnings": [],
+      "portrait": {
+        "clip": "docs/style-library/examples/clips/3d__data-city.mp4",
+        "width": 1080,
+        "height": 1920,
+        "nb_frames": "150",
+        "render_s": 14.4,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "landscape": {
+        "clip": "docs/style-library/examples/clips/3d__data-city_landscape.mp4",
+        "width": 1920,
+        "height": 1080,
+        "nb_frames": "150",
+        "render_s": 14.68,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "preview": "docs/style-library/previews/3d/data-city.jpg"
+    },
+    {
+      "style_id": "3d/particle-morph",
+      "audit_passed": true,
+      "material_warnings": [],
+      "portrait": {
+        "clip": "docs/style-library/examples/clips/3d__particle-morph.mp4",
+        "width": 1080,
+        "height": 1920,
+        "nb_frames": "150",
+        "render_s": 15.38,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "landscape": {
+        "clip": "docs/style-library/examples/clips/3d__particle-morph_landscape.mp4",
+        "width": 1920,
+        "height": 1080,
+        "nb_frames": "150",
+        "render_s": 15.82,
+        "quality": "looks",
+        "workers": 2,
+        "gpu_flags": [
+          "--gpu",
+          "--browser-gpu"
+        ]
+      },
+      "preview": "docs/style-library/previews/3d/particle-morph.jpg"
+    }
+  ]
+}

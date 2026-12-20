@@ -21,7 +21,8 @@ CORE_MODULES = (
     "aeMotion.js", "cameraRig.js", "cinemaPhysics.js", "studioStage.js",
     "kineticType.js", "visualRefinement.js", "storytelling3d.js",
     "glslFinish.js", "editorialLayouts.js", "poissonPlacement.js",
-    "designSystem.css",
+    "stylePrimitives.js", "designSystem.css",
+    "presets3d/index.js", "presets3d/mount3d.js", "presets3d/lowPolyWorld.js", "presets3d/dataCity.js", "presets3d/particleMorph.js",
 )
 
 
@@ -44,6 +45,7 @@ def provision_core(production_dir: Path) -> list[str]:
     for name in CORE_MODULES:
         target = dest / name
         if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(CORE_DIR / name, target)
             copied.append(str(target))
     vendor = dest / "vendor" / "three"

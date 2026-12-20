@@ -11,8 +11,10 @@ from typing import Any
 
 try:
     from .hyperframes_runtime import hyperframes_cli, provision_core as provision_core_modules
+    from . import style_registry
 except ImportError:  # Direct script invocation
     from hyperframes_runtime import hyperframes_cli, provision_core as provision_core_modules
+    import style_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE_DIR = REPO_ROOT / "core"
@@ -61,7 +63,29 @@ def composition_renderer(production_dir: Path, shot: dict[str, Any]) -> str:
     return ""
 
 
-def infer_tier(shot: dict[str, Any], *, discovered_renderer: str = "") -> str:
+def _resolve_plan_or_shot_style(
+    candidate: str | None,
+    *,
+    strict_explicit: bool = False,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve an explicit style ID or known slug without breaking legacy prose fields."""
+    key = str(candidate or "").strip()
+    if not key:
+        return None, None
+    try:
+        return style_registry.resolve_style(key), None
+    except style_registry.UnknownStyleError as exc:
+        if strict_explicit or "/" in key:
+            return None, str(exc)
+        return None, None
+
+
+def infer_tier(
+    shot: dict[str, Any],
+    *,
+    discovered_renderer: str = "",
+    style_entry: dict[str, Any] | None = None,
+) -> str:
     explicit = str(shot.get("tier") or "").strip().lower()
     if explicit in VALID_TIERS:
         return explicit
@@ -70,6 +94,8 @@ def infer_tier(shot: dict[str, Any], *, discovered_renderer: str = "") -> str:
         return "tier2b"
     if any(k in engine for k in ("three", "webgl", "studio3d", "glb", "tier2a")):
         return "tier2a"
+    if style_entry and style_entry.get("default_tier") in VALID_TIERS:
+        return str(style_entry["default_tier"])
     return "tier1"
 
 
@@ -95,13 +121,36 @@ def validate_and_route(
     errors: list[str] = []
     warnings: list[str] = []
 
+    ep_style_explicit = bool(plan.get("style_id") or plan.get("style"))
+    ep_style_raw = str(plan.get("style_id") or plan.get("style") or plan.get("format") or "").strip()
+    episode_style, ep_style_err = _resolve_plan_or_shot_style(
+        ep_style_raw, strict_explicit=ep_style_explicit
+    )
+    if ep_style_err:
+        errors.append(f"Episode style error: {ep_style_err}")
+
+    resolved_recipes: dict[str, str] = {}
+    if episode_style:
+        resolved_recipes[episode_style["id"]] = episode_style["recipe_location"]
+
     tier_counts = {"tier1": 0, "tier2a": 0, "tier2b": 0}
     for idx, shot in enumerate(shots):
         sid = shot.get("id") or f"S{idx + 1:02d}"
+        shot_explicit = bool(shot.get("style_id") or shot.get("style"))
+        shot_raw = str(shot.get("style_id") or shot.get("style") or shot.get("treatment") or "").strip()
+        shot_style, shot_err = _resolve_plan_or_shot_style(
+            shot_raw, strict_explicit=shot_explicit
+        )
+        if shot_err:
+            errors.append(f"{sid}: {shot_err}")
+        effective_style = shot_style or episode_style
+        if effective_style:
+            resolved_recipes[effective_style["id"]] = effective_style["recipe_location"]
+
         engine_str = declared_renderer(shot)
         explicit_tier = str(shot.get("tier") or "").strip().lower()
         discovered = "" if engine_str or explicit_tier in VALID_TIERS else composition_renderer(prod, shot)
-        tier = infer_tier(shot, discovered_renderer=discovered)
+        tier = infer_tier(shot, discovered_renderer=discovered, style_entry=effective_style)
         tier_counts[tier] += 1
         if discovered:
             warnings.append(f"{sid}: Three.js inferred from the composition audit contract. Declare tier2a in the plan.")
@@ -116,7 +165,14 @@ def validate_and_route(
                 warnings.append(
                     f"{sid}: Tier 2B Eevee beat is {dur_s:.1f}s (recommended {rec_min_s:.0f}-{rec_max_s:.0f}s to stay within 3D render budget)."
                 )
-        routed.append({"id": sid, "tier": tier, "duration_s": dur_s})
+        routed.append({
+            "id": sid,
+            "tier": tier,
+            "duration_s": dur_s,
+            "style_id": effective_style["id"] if effective_style else None,
+            "style_version": effective_style["version"] if effective_style else None,
+            "style_recipe": effective_style["recipe_location"] if effective_style else None,
+        })
 
     if tier_counts["tier2b"] > max_eevee_beats:
         errors.append(
@@ -148,6 +204,17 @@ def validate_and_route(
     return {
         "production_dir": str(prod),
         "passed": len(errors) == 0,
+        "episode_style": (
+            {
+                "id": episode_style["id"],
+                "version": episode_style["version"],
+                "recipe_location": episode_style["recipe_location"],
+                "default_tier": episode_style["default_tier"],
+            }
+            if episode_style
+            else None
+        ),
+        "resolved_recipes": resolved_recipes,
         "tier_counts": tier_counts,
         "routed_shots": routed,
         "provisioned_core_files": provisioned_files,

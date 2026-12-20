@@ -55,9 +55,20 @@ Fuse **The Hook Book's precision curiosity framing** with **Cannae's continuous 
 
 ---
 
-## 4. Available Visual Styles Menu (66 Styles from `styles-data.json`)
+## 4. Available Visual Styles Menu (106 Styles: Approved 40 Pack + 66 Lemo)
 
-Pick **one primary style** or **mix and match beat-by-beat** with one consistent bridge (accent hue, paper grain, or cut rhythm):
+Use `tools/style_registry.py` (`list --shortlisted`, `rank --topic "..."`, `show <id>`) or inspect the offline gallery [docs/style-library/index.html](style-library/index.html) (`Approved 40 Pack`, `Indian Storytelling`, `Explainer & Documentary`, `3D Presets`, plus all 66 legacy Lemo styles). Pick **one primary style** or **mix and match beat-by-beat** with one consistent bridge (accent hue, paper grain, or cut rhythm):
+
+- **Approved 40 Pack (Curated MotionMantra & 3D Presets):**
+  - `mm/*` (14): `mm/folk-scroll`, `mm/cutout-puppet`, `mm/temple-diorama`, `mm/painterly-storybook`, `mm/cinematic-cel`, `mm/chibi-cartoon`, `mm/pixel-mythology`, `mm/madhubani`, `mm/warli`, `mm/kalamkari`, `mm/tanjore-gilded`, `mm/tholu-shadow`, `mm/clay-devotional`, `mm/desi-comic`
+  - `lemo/*` (11): `lemo/assembly-line-diagram`, `lemo/colored-pencil`, `lemo/dark-documentary`, `lemo/flat-space-explainer`, `lemo/flow-field`, `lemo/hardcore-info`, `lemo/oscilloscope-math`, `lemo/pip-simulation`, `lemo/precise-mechanism`, `lemo/security-xray`, `lemo/thermal-camera`
+  - `anidoodle/*` (4, exact case on camelCase slugs): `anidoodle/charcoalErasure`, `anidoodle/embroidery`, `anidoodle/paperCraft`, `anidoodle/scrapbook`
+  - `huashu/*` (3): `huashu/t1_3b1b`, `huashu/t3_finance_chart`, `huashu/y2_vox`
+  - `motionforge/*` (5): `motionforge/nature-field-notes`, `motionforge/history-map-campaign`, `motionforge/timeline-chronicle`, `motionforge/science-lab`, `motionforge/receipt-roll`
+  - `3d/*` (3 Three.js `tier2a` presets): `3d/particle-morph`, `3d/data-city`, `3d/low-poly-world`
+- **One-Command Entry Points & Opt-in Deliverables:** `/make-video`, `/make-series`, `/make-3d`, `/make-ad` (or `tools/produce_workflow.py`); supports deliberate reviewed holds or narrow transition cuts via `qc_exceptions` and opt-in bundle outputs (`clean_mp4`, `srt`, `cover`, `post_copy`).
+
+Legacy 66 Lemo-Opuscar styles (still active and mixable):
 
 - **Print & Printmaking *(Excel in 2D+SVG)*:** `risograph`, `halftone-dossier`, `engraving`, `woodcut`, `silkscreen-poster`, `printed-long-take`
 - **Evidence Films *(Great for investigations/data/3D)*:** `visual-investigation`, `archive-lighttable`, `briefing-board`, `data-physical`, `teardown`, `white-model`, `lidar-survey`, `microscope`, `satellite-briefing`

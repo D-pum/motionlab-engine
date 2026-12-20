@@ -1,0 +1,28 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; background: #0A0D16; }
+    #stage, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #stage canvas { width: 100%; height: 100%; display: block; }
+  </style>
+  <div id="root" data-composition-id="s01_particle_morph">
+    <div id="stage" class="clip" data-start="0" data-duration="5"></div>
+    <div id="overlay"></div>
+  </div>
+  <script type="module">
+    import { init3DComposition } from "./core/presets3d/mount3d.js";
+    import { createParticleMorph } from "./core/presets3d/particleMorph.js";
+
+    init3DComposition({
+      compositionId: "s01_particle_morph",
+      mountFn: (opts) => createParticleMorph({
+        ...opts,
+        params: { text: "MOTIONLAB 3D", seed: 42, density: 1.0, scatterStart: 0.2, resolveAt: 2.5, ...opts.params },
+      }),
+      rootEl: document.getElementById("root"),
+      stageEl: document.getElementById("stage"),
+      overlayEl: document.getElementById("overlay"),
+      badgeText: "CUE 2.5s · PARTICLE RESOLVE",
+      duration: 5.0,
+    });
+  </script>
+</template>

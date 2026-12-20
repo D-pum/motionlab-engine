@@ -43,3 +43,16 @@ The Aloof Pterodactyl - Branding/
 *.onnx
 *.bin
 /.mcp.json
+
+# Style-library generated render outputs & copied runtime assets
+docs/style-library/examples/.hyperframes/
+docs/style-library/examples/.hf-snap/
+docs/style-library/examples/clips/
+docs/style-library/examples/renders/
+docs/style-library/examples/core/
+docs/style-library/examples/assets/
+docs/style-library/examples/3d/.hyperframes/
+docs/style-library/examples/3d/.hf-snap/
+docs/style-library/examples/3d/core/
+docs/style-library/examples/3d/assets/
+docs/style-library/examples/3d/renders/

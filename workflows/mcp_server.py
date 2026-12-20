@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tools import style_registry
 from tools.engine_router import validate_and_route
 from tools.hyperframes_runtime import (
     hyperframes_cli,
@@ -111,22 +112,40 @@ def _run_hyperframes(
     return _run_cmd(["node", str(cli), *args], cwd=cwd, allow_nonzero=allow_nonzero)
 
 
+def _resolve_init_style(style: str, style_id: str) -> dict[str, Any] | None:
+    """Resolve explicit style_id or style arg via style_registry while keeping legacy format strings compatible."""
+    explicit = (style_id or "").strip()
+    candidate = explicit or (style or "").strip()
+    if not candidate:
+        return None
+    try:
+        return style_registry.resolve_style(candidate)
+    except style_registry.UnknownStyleError as exc:
+        if explicit or "/" in candidate:
+            raise ValueError(str(exc)) from exc
+        # Legacy callers pass values like "9:16" or descriptive format tags without "/".
+        return None
+
+
 @mcp.tool()
 def init_episode(
     slug: str,
     title: str = "",
     brief: str = "",
     style: str = "",
+    style_id: str = "",
     orientation: Literal["portrait", "landscape"] = "portrait",
     voiced: bool = True,
     include_sound: bool = True,
-    include_3d: bool = False,
+    include_3d: bool | None = None,
 ) -> dict[str, Any]:
     """Scaffold productions/<slug>/ via HyperFrames init and provision MotionLab's 4-lane starter."""
     if not slug or not re.fullmatch(r"[A-Za-z0-9._-]+", slug) or slug in {".", ".."}:
         raise ValueError(
             "slug must be a single directory name containing only letters, digits, '.', '_' or '-'."
         )
+
+    resolved_style = _resolve_init_style(style, style_id)
 
     episode_dir = PRODUCTIONS_DIR / slug
     if episode_dir.exists():
@@ -149,9 +168,21 @@ def init_episode(
             plan["brief"] = brief
         if style:
             plan["format"] = style
+        elif resolved_style:
+            plan["format"] = resolved_style["id"]
+        if resolved_style:
+            plan["style_id"] = resolved_style["id"]
+            plan["style_version"] = resolved_style["version"]
+            plan["style_recipe"] = resolved_style["recipe_location"]
         if not voiced:
             plan["narration"] = {"enabled": False, "cues": []}
         plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+
+    effective_3d = (
+        bool(include_3d)
+        if include_3d is not None
+        else bool(resolved_style and resolved_style.get("default_tier") == "tier2a")
+    )
 
     starter = scaffold_motionlab_starter(
         episode_dir,
@@ -162,7 +193,7 @@ def init_episode(
         duration_s=5.0,
         voiced=voiced,
         include_sound=include_sound,
-        include_3d=include_3d,
+        include_3d=effective_3d,
         overwrite_index=True,
     )
 
@@ -173,6 +204,19 @@ def init_episode(
         "index_path": starter["index_path"],
         "scene_path": starter["scene_path"],
         "sound_path": starter["sound_path"],
+        "include_3d": effective_3d,
+        "resolved_style": (
+            {
+                "id": resolved_style["id"],
+                "display_name": resolved_style["display_name"],
+                "version": resolved_style["version"],
+                "default_tier": resolved_style["default_tier"],
+                "recipe_location": resolved_style["recipe_location"],
+                "preview_path": resolved_style["preview_path"],
+            }
+            if resolved_style
+            else None
+        ),
         "removed_docs": starter["removed_docs"],
         "stdout": proc.stdout.strip(),
     }
@@ -603,6 +647,11 @@ def verify_and_preview(
     audio_mode: Literal["bed", "voice_mix", "skip"] = "voice_mix",
     voice_path: str | None = None,
     samples: int = 8,
+    visual_video: str | None = None,
+    expected_width: int | None = None,
+    expected_height: int | None = None,
+    expected_fps: float | None = None,
+    expected_duration: float | None = None,
 ) -> list[dict[str, Any] | Image]:
     """Run workflows/audits/verify_export.py with --sheet-out and return QC JSON + contact sheet."""
     video = _resolve_repo_path(video_path)
@@ -632,6 +681,17 @@ def verify_and_preview(
     if voice_path is not None:
         voice = _resolve_repo_path(voice_path)
         args.extend(["--voice", str(voice)])
+    if visual_video is not None:
+        vis = _resolve_repo_path(visual_video)
+        args.extend(["--visual-video", str(vis)])
+    if expected_width is not None:
+        args.extend(["--width", str(int(expected_width))])
+    if expected_height is not None:
+        args.extend(["--height", str(int(expected_height))])
+    if expected_fps is not None:
+        args.extend(["--fps", str(float(expected_fps))])
+    if expected_duration is not None:
+        args.extend(["--duration", str(float(expected_duration))])
 
     proc = _run_script(
         AUDIT_PYTHON,
@@ -672,8 +732,13 @@ def export_publish_bundle(
     platform: Literal["ig", "yt", "both"] = "ig",
     check_ig_safe: bool = True,
     strict: bool = True,
+    clean_mp4: bool = False,
+    srt: bool = False,
+    cover: bool = False,
+    post_copy: bool = False,
+    master_bundle: bool = False,
 ) -> dict[str, Any]:
-    """Export an upload-ready 3-file publish bundle (MP4, PNG, TXT) in exports/<Safe_Title>/ and run broadcast/IG QA."""
+    """Export upload-ready publish bundles or opt-in deliverables (clean MP4, SRT, cover, post copy) with QA."""
     ep = _resolve_repo_path(episode_dir)
     if not ep.is_dir():
         raise FileNotFoundError(f"Episode directory not found: {ep}")
@@ -685,6 +750,16 @@ def export_publish_bundle(
         args.extend(["--thumb-time", str(thumb_time)])
     if check_ig_safe:
         args.append("--check-ig-safe")
+    if clean_mp4:
+        args.append("--clean-mp4")
+    if srt:
+        args.append("--srt")
+    if cover:
+        args.append("--cover")
+    if post_copy:
+        args.append("--post-copy")
+    if master_bundle:
+        args.append("--master-bundle")
     if strict:
         args.append("--strict")
 
@@ -703,13 +778,14 @@ def export_publish_bundle(
         ) from exc
 
     report["returncode"] = proc.returncode
-    qa = report.get("qa", {})
-    files = qa.get("files", {})
-    report["output_files"] = {
-        "mp4": files.get("mp4", {}).get("path"),
-        "png": files.get("png", {}).get("path"),
-        "txt": files.get("txt", {}).get("path"),
-    }
+    if not isinstance(report.get("output_files"), dict):
+        qa = report.get("qa", {})
+        files = qa.get("files", {})
+        report["output_files"] = {
+            "mp4": files.get("mp4", {}).get("path"),
+            "png": files.get("png", {}).get("path"),
+            "txt": files.get("txt", {}).get("path"),
+        }
     return report
 
 

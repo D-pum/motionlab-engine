@@ -1,0 +1,25 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; background: #0D1A26; }
+    #stage, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    #stage canvas { width: 100%; height: 100%; display: block; }
+  </style>
+  <div id="root" data-composition-id="s01_low_poly_world">
+    <div id="stage" class="clip" data-start="0" data-duration="5"></div>
+    <div id="overlay"></div>
+  </div>
+  <script type="module">
+    import { init3DComposition } from "./core/presets3d/mount3d.js";
+    import { createLowPolyWorld } from "./core/presets3d/lowPolyWorld.js";
+
+    init3DComposition({
+      compositionId: "s01_low_poly_world",
+      mountFn: (opts) => createLowPolyWorld({ ...opts, params: { seed: 42, palette: "emerald-valley", treeCount: 30, ...opts.params } }),
+      rootEl: document.getElementById("root"),
+      stageEl: document.getElementById("stage"),
+      overlayEl: document.getElementById("overlay"),
+      badgeText: "RIVER VALLEY · TERRAIN 3D",
+      duration: 5.0,
+    });
+  </script>
+</template>

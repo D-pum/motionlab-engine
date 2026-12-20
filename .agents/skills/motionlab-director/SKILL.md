@@ -7,13 +7,13 @@ description: Direct a MotionLab film from its brief through style selection, sho
 
 Use [AGENTS.md](../../../AGENTS.md) for the canonical production loop and contracts, and [DIRECTOR-NOTES.md](../../../docs/DIRECTOR-NOTES.md) for narrative craft. On resume, read `production-plan.json`, `hyperframes.json`, editable compositions, and automated audit outputs directly.
 
-## 1. Deliberate Style Selection & Visual Mixing (66 Styles)
+## 1. Deliberate Style Selection & Visual Mixing (106 Styles: Approved 40 Pack + 66 Lemo)
 
 Never default lazily to generic dark cards or repeat the same 2–3 styles when another visual language fits the premise:
 
-1. **Scan & visually inspect moodboards:** Scan [styles-data.json](../../../docs/style-library/styles-data.json) and visually inspect candidate category boards in `docs/style-library/boards/*.jpg` (or [Style DNA Library](../../../docs/style-library/index.html)) to judge palette, texture, density, and vibe by eye.
-2. **Select or mix & match by vibe and script:** Pick one primary treatment or mix styles beat-by-beat with a clear narrative shift and one shared visual bridge (accent hue, grain, or cut grammar).
-3. **Execute `STYLE.md` literally:** Read each chosen `vendor/lemo-opuscar/styles/<slug>/STYLE.md` once and implement its physical grammar, typography, and native moves literally (see [lemo-opuscar-codex](../../../skills/lemo-opuscar-codex/SKILL.md)).
+1. **Discover & rank via authoritative registry:** Query [style_registry.py](../../../tools/style_registry.py) (`rank --topic "..."`, `list --shortlisted`, `show <id>`) or inspect [styles-data.json](../../../docs/style-library/styles-data.json) and the offline [Style DNA Library](../../../docs/style-library/index.html) (`Approved 40 Pack`, `Indian Storytelling`, `Explainer & Documentary`, `3D Presets`, or `All Styles` boards in `docs/style-library/boards/*.jpg` and `docs/style-library/previews/.../*.jpg`).
+2. **Select explicitly or rank by topic:** Accept exact `<source>/<name>` IDs (case-sensitive on `anidoodle/charcoalErasure` and `anidoodle/paperCraft`), bare legacy slugs, or topic queries. Always give a short reason citing the match and required action when ranking candidates.
+3. **Inspect recipe & preview before authoring:** Read each selected style's `recipe_location` (`docs/style-library/recipes/<source>/<slug>.md` or `vendor/lemo-opuscar/styles/<slug>/STYLE.md`) AND inspect its `preview_path` visually before writing scenes. Follow its native palette, movement, framing, and rejection rules literally (see [lemo-opuscar-codex](../../../skills/lemo-opuscar-codex/SKILL.md) for Lemo-66 entries). Pass `style=<id>` into `init_episode` so `production-plan.json` records `style_id`, `style_version`, `style_recipe`, and optional per-shot `style_id` overrides cleanly.
 
 ## 2. Pre-Build Hook Brief & Anti-Slop Gate
 
@@ -25,7 +25,7 @@ Before scaffolding scenes, lock the **Hook Brief** inside `production-plan.json`
 * **Domain-Native Branding (Zero Meta-Labels):** Never stamp tool/style/chapter labels (`"BEAT 1"`, `"Sand3D .glb"`, `"Octilinear Schematic"`). Every element must belong authentically to the story's world.
 * **One Job per Channel & Mute Test:** *Picture* shows what changed at phone size against a fixed mark; *Words* supply only what the picture leaves open (plain words before jargon); *Sound* proves physical state. Run the **Mute Test** before keeping an opener.
 * **Pay in Installments & Final Proof:** Reveal early clues that open the next sharper question, deliver a concrete proof/consequence or **DM-send hypothesis** (*"Dad, this is why..."*), and apply the **Last-Line Cut Test** (end on the picture alone if the final VO line is redundant).
-* **Shot budget & fact routing:** Specify ID, cue/time range, focal subject, depth layers, continuous motion (no static holds), `1–2 s` visual state changes, signature move, and matched transitions. Route reporting/external photos (`FACTS.md` `KNOWN / UNRESOLVED`, `CREDITS.md`, `resize_media <= 1600 px`) through [motionlab-research-media](../motionlab-research-media/SKILL.md).
+* **Shot budget, exceptions & fact routing:** Specify ID, cue/time range, focal subject, depth layers, continuous motion (no static holds unless declared as a narrow `qc_exceptions` hold with `"reviewed": true` and `"reviewer"` recorded after visual inspection; blanket exceptions spanning `>= 60%` of duration are rejected), `1–2 s` visual state changes, signature move, and matched transitions. Supports explicit `review_stop` gates (`script`, `voice`, `representative`) when requested. Route reporting/external photos (`FACTS.md` `KNOWN / UNRESOLVED`, `CREDITS.md`, `resize_media <= 1600 px`) through [motionlab-research-media](../motionlab-research-media/SKILL.md).
 
 ## 3. Handoff & Specialist Routing
 

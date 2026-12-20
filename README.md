@@ -132,7 +132,7 @@ Follow the canonical workflow and contracts in [AGENTS.md](AGENTS.md), opening [
 
 | Stage | MCP tool and example arguments | What the tool does |
 | --- | --- | --- |
-| Scaffold | `init_episode {"slug":"coasting","title":"Why a bicycle coasts"}` | Scaffolds the neutral 4-lane starter (`index.html`, `compositions/s01_scene.html`, optional `sound.py`), strips upstream `_shared/AGENTS.md`/`CLAUDE.md` copies (preserving custom authored episode docs), provisions shared `core/` modules, localizes GSAP (`./assets/gsap.min.js`), and writes [production plan](templates/production-plan.json). Default is portrait (`1080×1920`, voiced, 2D); optional flags: `"orientation":"landscape"`, `"voiced":false`, `"include_sound":false`, `"include_3d":true` (Three.js `tier2a` starter scaffold only). (`tools/engine_router.py` provisions `core/` for CLI-created episodes without localizing GSAP.) |
+| Scaffold | `init_episode {"slug":"coasting","title":"Why a bicycle coasts","style":"lemo/flow-field"}` | Scaffolds the neutral 4-lane starter (`index.html`, `compositions/s01_scene.html`, optional `sound.py`), resolves registered style IDs through `tools/style_registry.py` (`style_id`/`style_version`/`style_recipe`), auto-enables `include_3d=true` for `tier2a` presets (`3d/low-poly-world`, `3d/data-city`, `3d/particle-morph`), strips upstream `_shared/AGENTS.md`/`CLAUDE.md` copies (preserving custom authored episode docs), provisions shared `core/` modules (`stylePrimitives.js`, `core/presets3d/`), localizes GSAP (`./assets/gsap.min.js`), and writes [production plan](templates/production-plan.json). Default is portrait (`1080×1920`, voiced, 2D); optional flags: `"orientation":"landscape"`, `"voiced":false`, `"include_sound":false`, `"include_3d":true`. (`tools/engine_router.py` provisions `core/` for CLI-created episodes without localizing GSAP.) |
 | Research | `resize_media {"target_path":"productions/coasting/assets/media","max_edge":1600}` | Resizes verified open-license photos to display bounds (`<= 1600 px`). |
 | Narration | `generate_voice_and_captions {"production_dir":"productions/coasting"}` | Synthesizes 48 kHz `voice.wav`, `voice_timings.json` (preserving `parent_id` and `parent_cues` across `[PAUSE ...s]`), Whisper-aligned `words.json`, and `compositions/captions.html` via Chatterbox Base default (optional `variant="turbo"` + explicit approved `ref_wav`, `exaggeration`, `cfg_weight`, `lead_s`, `broadcast_eq`, or opt-in `provider="elevenlabs"`, or `skip_voice=true`). Refuses to overwrite existing narration unless `overwrite=true`. |
 | Optional model | `build_3d_asset {"script_path":"productions/coasting/assets/wheel.py"}` | Runs a Sand3D/`bpy` builder and exports its `.glb` beside it. |
@@ -142,12 +142,32 @@ Follow the canonical workflow and contracts in [AGENTS.md](AGENTS.md), opening [
 | Checks | `hyperframes_check {"production_dir":"productions/coasting"}` | Validates tier routing, determinism, lint, and runtime layout. |
 | Frames | `hyperframes_snapshot {"production_dir":"productions/coasting","at":"0,4,12"}` | Captures full-resolution PNGs for visual inspection. |
 | Render | `hyperframes_render {"production_dir":"productions/coasting","quality":"delivery"}` | Renders MP4 (prefer backgrounded local CLI for long delivery renders). |
-| Export | `verify_and_preview {"video_path":"productions/coasting/master.mp4","voice_path":"productions/coasting/voice.wav","audio_mode":"voice_mix"}` | Writes `master_qc.json` and `master_sheet.jpg` for delivery QC. |
+| Export QC | `verify_and_preview {"video_path":"productions/coasting/master.mp4","voice_path":"productions/coasting/voice.wav","audio_mode":"voice_mix"}` | Runs `verify_export.py` (`-xerror` full decode, `yuv420p` + `48 kHz` stereo check, lit frame 0, full-duration `blackdetect`, EOF-closed `freezedetect`, automatic caption-band isolation or `visual_video`, truncation guard, bounded `qc_exceptions`, fresh contact sheet) and writes `master_qc.json` + `master_sheet.jpg`. |
+| Publish bundle / Extras | `export_publish_bundle {"episode_dir":"productions/coasting","clean_mp4":true,"srt":true,"cover":true,"post_copy":true}` | Exports either the default 3-file publish bundle (`<Stem>.mp4`, `<Stem>.png`, `<Stem>.txt`) under `exports/<Safe_Title>/` or strictly requested opt-in deliverables: caption-free `clean_mp4` rendered via isolated HyperFrames stage (`[data-track-kind="captions"]` disabled), UTF-8 `.srt`, lit safe-zone `.png` cover, and user-edit-preserving `.txt` copy. |
 | Patch segment | `patch_segment {"production_dir":"productions/coasting","start_sec":4,"end_sec":8}` | Re-renders only the keyframe-aligned window when duration/specs are unchanged, splices via `-c:v copy`, preserves `<stem>.prepatch.mp4`, and requires subsequent `verify_and_preview` QC. |
+
+### One-command workflows & visual style gallery
+
+In Antigravity IDE, slash commands map natively to workspace skills under `.agents/skills/<name>/SKILL.md` (standalone `gemini`/`agy` shell binaries are not assumed):
+
+- **`/make-video <prompt>`** — 2D/editorial single short; auto-ranks styles from [styles-data.json](docs/style-library/styles-data.json) or locks an explicit ID (`mm/*`, `lemo/*`, `anidoodle/*`, `huashu/*`, `motionforge/*`, legacy Lemo slugs), supports portrait/landscape, duration, unvoiced cuts, `--review-stop script|voice|representative`, and `--resume-slug`.
+- **`/make-series <prompt>`** — Sequential multi-episode production (`series-manifest.json`), verifying each episode before advancing and reusing completed outputs on resume.
+- **`/make-3d <prompt>`** — Live Three.js (`tier2a`) explainer using `3d/data-city`, `3d/low-poly-world`, or `3d/particle-morph` (`core/presets3d/`) with strict input validation and `audit_3d_scene` gating.
+- **`/make-ad <prompt>`** — Grounded launch spot with continuous motion and optional opt-in extras (`clean_mp4`, `srt`, `cover`, `post_copy`).
+
+Shell equivalent via [tools/produce_workflow.py](tools/produce_workflow.py):
+
+```powershell
+& .venv\Scripts\python.exe tools/style_registry.py list --shortlisted
+& .venv\Scripts\python.exe tools/style_registry.py rank --topic "monetary history paper scroll"
+& .venv\Scripts\python.exe tools/produce_workflow.py --mode video --request "20s contrail explainer in lemo/flow-field style"
+```
+
+Open [docs/style-library/index.html](docs/style-library/index.html) offline in a browser to filter all **106 indexed styles** (`Approved 40 Pack`, `Indian Storytelling`, `Explainer & Documentary`, `3D Presets`, `Legacy Lemo 66`, plus dynamic category filters).
 
 **Authoring summary:** The starter is an editable baseline; the agent authors the script, visuals, and `sound.py` using the contracts in [AGENTS.md](AGENTS.md) and the role skills:
 
-1. Select style(s) from [styles-data.json](docs/style-library/styles-data.json) + [visual boards](docs/style-library/boards), read each chosen `vendor/lemo-opuscar/styles/<slug>/STYLE.md` once, and record the Hook Brief, Persistent Subject, shots, and per-shot `tier` (`tier1`/`tier2a`/`tier2b`) in `production-plan.json` (plus `FACTS.md`/`CREDITS.md` via [research guide](.agents/skills/motionlab-research-media/SKILL.md) when needed).
+1. Select style(s) from [tools/style_registry.py](tools/style_registry.py) / [styles-data.json](docs/style-library/styles-data.json) + [Style DNA Library](docs/style-library/index.html), read each chosen `docs/style-library/recipes/<source>/<slug>.md` or `vendor/lemo-opuscar/styles/<slug>/STYLE.md` once, and record the `style_id`, `style_version`, `style_recipe`, optional bounded `qc_exceptions` (`kind`, `start`, `end`, `reason`, plus `reviewed: true` & `reviewer` on holds), Hook Brief, Persistent Subject, shots, and per-shot `tier` (`tier1`/`tier2a`/`tier2b`) in `production-plan.json` (plus `FACTS.md`/`CREDITS.md` via [research guide](.agents/skills/motionlab-research-media/SKILL.md) when needed).
 2. Write UTF-8 `voice_cues.json` (`[{"id":"C01","text":"...","pause_after":0.3}]`) and generate voice/captions, locking `output.duration_s`, `#root[data-duration]`, and `sound.py DURATION` to the measured cue end + tail.
 3. Build scenes in `index.html` and `compositions/` following [patterns.md](.agents/skills/motionlab-hyperframes/references/patterns.md), reuse named registry blocks/components via the pinned CLI when helpful, and compose `sound.py` from [sound-template.md](.agents/skills/motionlab-audio-voice/references/sound-template.md).
 4. Validate routing and core helpers with `tools/engine_router.py` (for CLI-created episodes, localize GSAP separately; `hyperframes_check` validates routing without modifying `core/`). Consult [visual refinement examples](docs/VISUAL-REFINEMENT.md#existing-production-examples) before writing custom 3D effects.

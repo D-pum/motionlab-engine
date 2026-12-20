@@ -1,0 +1,93 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d0f12;
+    }
+    #stage {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #hf-vars {
+      position: absolute;
+      left: -9999px;
+      top: -9999px;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      visibility: hidden;
+      pointer-events: none;
+    }
+  </style>
+  <div id="root" data-composition-id="s01_scene" data-width="1080" data-height="1920">
+    <div id="hf-vars" aria-hidden="true">
+      <span id="var-style" data-var-text="style_id">mm/folk-scroll</span>
+      <span id="var-label" data-var-text="label"></span>
+      <span id="var-seed" data-var-text="seed">42</span>
+    </div>
+    <canvas id="stage" class="clip" data-start="0" data-duration="4.5" width="1080" height="1920"></canvas>
+  </div>
+  <script type="module">
+    import { getStyleExample } from "../styles/index.js";
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+
+    function readParams() {
+      let queryStyle = "";
+      let queryLabel = "";
+      let querySeed = "";
+      try {
+        const qs = new URLSearchParams(window.location.search || (window.parent && window.parent.location.search) || "");
+        queryStyle = qs.get("style") || "";
+        queryLabel = qs.get("label") || "";
+        querySeed = qs.get("seed") || "";
+      } catch {
+        // Ignore cross-origin query access if embedded.
+      }
+      const domStyle = (document.getElementById("var-style")?.textContent || "").trim();
+      const domLabel = (document.getElementById("var-label")?.textContent || "").trim();
+      const domSeed = (document.getElementById("var-seed")?.textContent || "").trim();
+      const styleId = queryStyle || domStyle || "mm/folk-scroll";
+      const label = queryLabel || domLabel || "";
+      const seed = Number(querySeed || domSeed || 42) || 42;
+      return { styleId, label, seed };
+    }
+
+    function renderAt(timeSec) {
+      const { styleId, label, seed } = readParams();
+      const mod = getStyleExample(styleId);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      mod.render(ctx, canvas.width, canvas.height, Math.max(0, Number(timeSec) || 0), 4.5, { label, seed });
+      ctx.restore();
+    }
+
+    const state = { t: 0 };
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      state,
+      { t: 0 },
+      {
+        t: 4.5,
+        duration: 4.5,
+        ease: "none",
+        onUpdate: () => renderAt(state.t),
+      },
+      0
+    );
+
+    renderAt(0);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["s01_scene"] = tl;
+    window.addEventListener("hf-seek", (ev) => renderAt(ev?.detail?.time ?? 0));
+  </script>
+</template>

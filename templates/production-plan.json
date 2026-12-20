@@ -2,6 +2,10 @@
   "title": "",
   "brief": "",
   "format": "",
+  "style_id": "",
+  "style_version": "",
+  "style_recipe": "",
+  "style_overrides": {},
   "status": "draft",
   "output": {
     "width": 1080,
@@ -19,5 +23,6 @@
     "cues": []
   },
   "shots": [],
-  "review_frames": []
+  "review_frames": [],
+  "qc_exceptions": []
 }
