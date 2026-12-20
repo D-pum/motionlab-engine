@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   bindCameraTimeline, cameraLayer, createVirtualCamera, cutPunch,
-  registerAEEases, snapLock, whipIn, whipInOut, whipOut, wordHits,
+  expoSnap, heavySlam, maskSlide, registerAEEases, snapLock, tactileSettle,
+  whipIn, whipInOut, whipOut, wordHits,
 } from "../core/aeMotion.js";
+import { animatedLens, recoilEval, springEval } from "../core/cinemaPhysics.js";
 
 test("steep symmetric whip and precise snap endpoints", () => {
   assert.equal(whipInOut(0), 0);
@@ -22,6 +24,53 @@ test("steep symmetric whip and precise snap endpoints", () => {
   registerAEEases({ registerEase: (name, fn) => registered.set(name, fn) });
   assert.equal(registered.get("ae.whip"), whipInOut);
   assert.equal(registered.get("ae.snap"), snapLock);
+  assert.equal(registered.get("ae.expoSnap"), expoSnap);
+  assert.equal(registered.get("ae.heavySlam"), heavySlam);
+  assert.equal(registered.get("ae.maskSlide"), maskSlide);
+  assert.equal(registered.get("ae.tactileSettle"), tactileSettle);
+  assert.equal(expoSnap(0), 0);
+  assert.equal(expoSnap(1), 1);
+  assert.ok(expoSnap(0.2) > 0.75);
+  assert.equal(maskSlide(0), 0);
+  assert.equal(maskSlide(1), 1);
+  assert.equal(heavySlam(0), 0);
+  assert.equal(heavySlam(1), 1);
+  assert.ok(heavySlam(0.48) > 1.03);
+  assert.equal(tactileSettle(0), 0);
+  assert.equal(tactileSettle(1), 1);
+});
+
+test("configurable push range allows authored >3% camera pushes and per-shot overrides", () => {
+  const cam = createVirtualCamera({
+    duration: 6,
+    cutTimestamps: [3],
+    push: 0.12,
+    shotPushes: [0.08, 0.18],
+    handheld: 0,
+  });
+  assert.ok(cam.sample(2.999).scale > 1.07);
+  assert.ok(cam.sample(5.999).scale > 1.17);
+});
+
+test("cinemaPhysics springEval, recoilEval, and animatedLens are closed-form and deterministic", () => {
+  assert.equal(springEval(0, { from: 2, to: 1, startTime: 0.5 }), 2);
+  const peak = springEval(0.18, { stiffness: 260, damping: 14, from: 0, to: 1 });
+  assert.ok(peak > 1.0);
+  assert.ok(Math.abs(springEval(4.0, { stiffness: 260, damping: 14, from: 0, to: 1 }) - 1) < 1e-4);
+
+  const beforeImp = recoilEval(1.99, 2.0);
+  assert.equal(beforeImp.chroma, 0);
+  const atImp = recoilEval(2.01, 2.0, { chromaPeak: 0.012 });
+  assert.ok(atImp.chroma > 0.005 && Math.abs(atImp.offset) > 0);
+  assert.equal(recoilEval(3.0, 2.0).chroma, 0);
+
+  let updated = 0;
+  const fakeCam = { fov: 38, updateProjectionMatrix() { updated++; } };
+  const f0 = animatedLens(fakeCam, 0, [{ t: 0, fov: 40 }, { t: 2, fov: 28 }], { breathAmp: 0 });
+  const f1 = animatedLens(fakeCam, 2, [{ t: 0, fov: 40 }, { t: 2, fov: 28 }], { breathAmp: 0 });
+  assert.equal(f0, 40);
+  assert.equal(f1, 28);
+  assert.equal(updated, 2);
 });
 
 test("word emphasis and overlapping cut hits are bounded and deterministic", () => {

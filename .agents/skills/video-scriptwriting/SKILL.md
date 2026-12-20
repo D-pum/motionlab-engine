@@ -1,6 +1,6 @@
 ---
 name: video-scriptwriting
-description: Write or revise production-ready scripts for YouTube videos and Shorts, including outlines, timed narration, Kokoro-ready cue pairs, and visual cues. Use when developing a video idea into a script or revising a script for voiceover and editing.
+description: Write or revise production-ready scripts for YouTube videos and Shorts, including outlines, timed narration cues, spoken-to-display cue pairs, and visual cues. Use when developing a video idea into a script or revising a script for voiceover and editing.
 ---
 
 # Video Scriptwriting
@@ -16,12 +16,12 @@ Use the brief, approved title or thumbnail promise, research, and any available 
 - **Write for the ear:** Read the narration aloud or rehearse it at speaking pace, trimming repeated ideas, filler, and sentences that overload a single breath. Leave room for pauses and moments carried by visuals or sound.
 - **Verify facts & enforce objectivity:** Check consequential claims, numbers, quotations, and chronology against reliable sources. Flag unresolved facts that could change the narration and avoid invented dialogue or evidence. For disputes, policy, or current-affairs topics, steelman each side's core legal/factual argument rather than taking a partisan or melodramatic tone, avoid hype adjectives (`"shocking"`, `"snapped"`, `"destroyed"`), and explicitly distinguish verified record from contested claims and open outcomes.
 
-## Kokoro Spoken vs. Visual Cue Discipline
+## Spoken vs. Visual Cue Discipline
 
-When writing `voice_cues.json` for Kokoro TTS alongside on-screen graphics/captions:
+When writing `voice_cues.json` for Chatterbox TTS alongside on-screen graphics and captions:
 
-- **Write clean natural notation — NEVER manually spell numbers out as alphabet words:** Write `"66%"`, `"2026"`, `"May 11, 1998"`, `"3:43 PM"`, `"₹75,000"`, `"$2,000"`, `"36–48%"`, `"999"`, `"Article 121"`, `"RBI"`, `"IPO"`, `"APR"` cleanly in `voice_cues.json`. `tools/kokoro/text_norm.py` automatically normalizes numbers, dates, times, currencies, ranges, ordinals, and acronyms into natural spoken English inside `make_voice.py` while keeping `words.json` and `captions.html` in crisp numerals and proper dates. (Only hyphenate an unusual/obscure acronym not in `INITIALISMS` if Kokoro misreads it, and register it via `--display-map`.)
-- **Place explicit `pause_after` breaths:** Use `0.25–0.40 s` `pause_after` on normal cuts, and **`0.80–1.20 s` dramatic silence** right before major pivots or collisions (like `Cannae`'s *"Hannibal built a living trap instead"*). Use `0.00` on the final cue and leave a `0.6–2.0 s` visual/ambient sound tail in `index.html` and `sound.py`.
+- **Write clean natural notation — NEVER manually spell numbers out as alphabet words:** Write `"66%"`, `"2026"`, `"May 11, 1998"`, `"3:43 PM"`, `"₹75,000"`, `"$2,000"`, `"36–48%"`, `"999"`, `"Article 121"`, `"RBI"`, `"IPO"`, `"APR"` cleanly in `voice_cues.json`. `tools/text_norm.py` normalizes numbers, dates, times, currencies, ranges, ordinals, and acronyms into natural spoken English at TTS time while preserving approved script text in `voice_cues.json` and `voice_timings.json` (`captions.html` builds directly from Chatterbox's Whisper-aligned `words.json`). (Only hyphenate an unusual/obscure acronym not in `INITIALISMS` if misread, and register it via `--display-map`.)
+- **Place explicit pauses (`pause_after` or `[PAUSE ...s]`):** Use `0.25–0.40 s` `pause_after` on normal cuts, and **`0.80–1.20 s` dramatic silence** right before major pivots or collisions (like `Cannae`'s *"Hannibal built a living trap instead"*). Inline `[PAUSE 1.0s]` markers split spoken segments (`C01.1`, `C01.2`) while preserving `parent_id` and grouped `parent_cues` spans in `voice_timings.json`. Use `0.00` on the final cue and leave a `0.6–2.0 s` visual/ambient sound tail in `index.html` and `sound.py`.
 
 ## Cannae × Hook Book Mode (High-Retention Narrative Pattern)
 

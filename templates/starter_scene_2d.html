@@ -1,0 +1,70 @@
+<template>
+  <style>
+    #root {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+    }
+    .scene-surface {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .scene-backdrop {
+      position: absolute;
+      inset: 0;
+      background: #0b0d12;
+    }
+    .scene-stage {
+      position: absolute;
+      inset: 0;
+    }
+  </style>
+  <div id="root" data-composition-id="s01_scene">
+    <div class="scene-surface">
+      <div class="scene-backdrop" data-ae-depth="background" data-ae-cover data-layout-ignore></div>
+      <div class="scene-stage" data-ae-depth="hero"></div>
+    </div>
+  </div>
+  <script type="module">
+    import { registerAEEases, createVirtualCamera, bindCameraTimeline } from "./core/aeMotion.js";
+
+    const compId = "s01_scene";
+    const hostClip = document.querySelector('[data-composition-src][data-composition-id="s01_scene"]') || document.getElementById("s01_scene");
+    const compRoot = hostClip?.querySelector("[data-hf-inner-root], [data-hf-authored-id]") || document.querySelector('[data-composition-id="s01_scene"]');
+    const mainRoot = document.querySelector('[data-composition-id="main"]');
+    const width = Number(hostClip?.dataset.width || mainRoot?.dataset.width) || __WIDTH__;
+    const height = Number(hostClip?.dataset.height || mainRoot?.dataset.height) || __HEIGHT__;
+    const fps = Number(mainRoot?.dataset.fps) || __FPS__;
+    const startSec = Number(hostClip?.dataset.start ?? 0) || 0;
+    const dur = Number(hostClip?.dataset.duration ?? mainRoot?.dataset.duration ?? __DURATION__) || __DURATION__;
+    const totalDuration = Number(mainRoot?.dataset.duration ?? dur) || dur;
+    const surface = compRoot?.querySelector(".scene-surface");
+
+    if (window.gsap && surface) {
+      registerAEEases(window.gsap);
+      const camera = createVirtualCamera({
+        width,
+        height,
+        duration: totalDuration,
+        fps,
+        push: 0.025,
+        motionBlur: false,
+        flashes: false,
+      });
+      const tl = window.gsap.timeline({ paused: true });
+      bindCameraTimeline(
+        tl,
+        camera,
+        (_sample, globalT) => camera.applyDOM(surface, globalT),
+        { startTime: 0, timeOffset: startSec, duration: dur },
+      );
+      window.__timelines = window.__timelines || {};
+      window.__timelines[compId] = tl;
+    }
+  </script>
+</template>

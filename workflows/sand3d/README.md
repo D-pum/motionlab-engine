@@ -30,9 +30,12 @@ Keep the editable model script and its binary `.glb` in the production asset fol
 tools/sand3d/.venv/Scripts/python.exe productions/<slug>/assets/tractor/tractor.py
 ```
 
-Inside a HyperFrames Three.js `<template>` sub-composition, drive motion from `e.detail.time` (`hf-seek`) and expose `window.MOTIONLAB_3D_AUDIT`:
+Inside a HyperFrames Three.js `<template>` sub-composition, use the locally provisioned imports below (resolved from the episode root), drive motion from `e.detail.time` (`hf-seek`) and expose `window.MOTIONLAB_3D_AUDIT`. A separate module under `compositions/` imports with `../core/` instead.
 
 ```js
+import * as THREE from "./core/vendor/three/build/three.module.js";
+import { GLTFLoader } from "./core/vendor/three/examples/jsm/loaders/GLTFLoader.js";
+
 const { scene: tractor } = await new GLTFLoader().loadAsync("assets/tractor/tractor.glb");
 scene.add(tractor);
 const axle = tractor.getObjectByName("axle_rear_right");
@@ -56,7 +59,9 @@ window.MOTIONLAB_3D_AUDIT = {
 window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
 ```
 
-Run the 3D spatial audit before rendering:
+- **UV readiness & GLB export:** Verify UV channels before assigning UV-dependent maps (`TEXCOORD_0` maps to Three.js `uv`, `TEXCOORD_1` to `uv1`; pinned WebGL supports channels `0–3`). Inspect exported `.glb` primitives and shared materials when preparing multi-UV or baked channels; UV requirements depend on the assigned materials—keep intentionally untextured materials map-free while preserving the option for textured stylized models with valid UVs on any assigned UV-dependent maps (see [Material readiness and UV audit](../../docs/VISUAL-REFINEMENT.md#material-readiness-and-uv-audit)).
+
+Run the 3D spatial audit before rendering (writing `audit_3d_<scene>.json` beside the scene by default; review both spatial checks and diagnostic `material_warnings`):
 
 ```powershell
 .venv/Scripts/python.exe workflows/audits/audit_3d_scene.py productions/<slug>/compositions/<scene>.html --duration 10

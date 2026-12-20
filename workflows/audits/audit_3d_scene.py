@@ -55,7 +55,46 @@ AUDIT_JS = """async ([duration, step, minClearance, expectedAssets, width, heigh
   const snapA = canvas.toDataURL();
   await seekTo(tOther);
   await seekTo(tCheck);
-  const deterministic = snapA === canvas.toDataURL();
+  const snapB = canvas.toDataURL();
+  const exactSeek = snapA === snapB;
+
+  // An identical authored state can occasionally resolve a handful of 8-bit
+  // channels differently through hardware shadow filtering / MSAA. Preserve
+  // exact matching as the default. A scene may explicitly opt into an audited,
+  // bounded one-level readback tolerance after measuring the GPU behavior.
+  const totalPixels = canvas.width * canvas.height;
+  const allowedPixels = audit.allowSeekQuantization === true ? Math.floor(totalPixels / 100000) : 0;
+  let changedPixels = 0;
+  let maxChannelDelta = 0;
+  if (!exactSeek) {
+    const readback = document.createElement("canvas");
+    readback.width = canvas.width;
+    readback.height = canvas.height;
+    const context = readback.getContext("2d", { willReadFrequently: true });
+    async function decode(url) {
+      const bitmap = new Image();
+      bitmap.src = url;
+      await bitmap.decode();
+      context.clearRect(0, 0, readback.width, readback.height);
+      context.drawImage(bitmap, 0, 0);
+      return context.getImageData(0, 0, readback.width, readback.height).data;
+    }
+    const pixelsA = await decode(snapA);
+    const pixelsB = await decode(snapB);
+    for (let i = 0; i < pixelsA.length; i += 4) {
+      const delta = Math.max(
+        Math.abs(pixelsA[i] - pixelsB[i]),
+        Math.abs(pixelsA[i + 1] - pixelsB[i + 1]),
+        Math.abs(pixelsA[i + 2] - pixelsB[i + 2]),
+        Math.abs(pixelsA[i + 3] - pixelsB[i + 3]),
+      );
+      if (delta !== 0) changedPixels++;
+      maxChannelDelta = Math.max(maxChannelDelta, delta);
+    }
+  }
+  const acceptedQuantization = !exactSeek && allowedPixels > 0 &&
+    changedPixels <= allowedPixels && maxChannelDelta <= 1;
+  const deterministic = exactSeek || acceptedQuantization;
 
   // 2. Strict 1 Three.js unit = 1 meter bounding-box check
   const assetLogs = [];
@@ -116,6 +155,262 @@ AUDIT_JS = """async ([duration, step, minClearance, expectedAssets, width, heigh
     });
   }
 
+  // 2b. Material & UV channel validation helpers (evaluated after each timeline seek with geometry caching)
+  const MAX_SUPPORTED_UV_CHANNEL = 3;
+  const UV_MAP_FIELDS = [
+    ["map", null],
+    ["bumpMap", (m) => !m.wireframe],
+    ["normalMap", null],
+    ["roughnessMap", null],
+    ["metalnessMap", null],
+    ["alphaMap", null],
+    ["aoMap", null],
+    ["lightMap", null],
+    ["emissiveMap", null],
+    ["displacementMap", null],
+    ["specularMap", null],
+    ["specularColorMap", null],
+    ["specularIntensityMap", null],
+    ["anisotropyMap", (m) => m.anisotropy > 0],
+    ["clearcoatMap", (m) => m.clearcoat > 0],
+    ["clearcoatNormalMap", (m) => m.clearcoat > 0],
+    ["clearcoatRoughnessMap", (m) => m.clearcoat > 0],
+    ["diffuseRoughnessMap", (m) => m.diffuseRoughness > 0],
+    ["iridescenceMap", (m) => m.iridescence > 0],
+    ["iridescenceThicknessMap", (m) => m.iridescence > 0],
+    ["sheenColorMap", (m) => m.sheen > 0],
+    ["sheenRoughnessMap", (m) => m.sheen > 0],
+    ["transmissionMap", (m) => m.transmission > 0],
+    ["thicknessMap", (m) => m.transmission > 0],
+  ];
+  const materialWarnings = [];
+  const seenMaterialWarnings = new Set();
+  const uvRangeCache = new WeakMap();
+
+  const validateUvRange = (geometry, attrName, channel, drawStart, drawEnd) => {
+    if (typeof channel !== "number" || !Number.isInteger(channel) || channel < 0 || channel > MAX_SUPPORTED_UV_CHANNEL) {
+      return {
+        ok: false,
+        reason: `Unsupported UV channel (${String(channel)}); Three.js supports channels 0-${MAX_SUPPORTED_UV_CHANNEL}`,
+      };
+    }
+
+    const uvAttr = geometry.getAttribute(attrName);
+    const index = geometry.index || null;
+    const uvData = uvAttr && uvAttr.isInterleavedBufferAttribute ? uvAttr.data : null;
+    const uvVersion = uvAttr ? (uvData ? uvData.version : uvAttr.version) : null;
+    const uvCount = uvAttr ? uvAttr.count : null;
+    const uvItemSize = uvAttr ? uvAttr.itemSize : null;
+    const uvOffset = uvAttr && uvAttr.isInterleavedBufferAttribute ? uvAttr.offset : null;
+    const uvStride = uvData ? uvData.stride : null;
+    const uvArrayLen = uvAttr
+      ? (uvData && uvData.array ? uvData.array.length : (uvAttr.array ? uvAttr.array.length : null))
+      : null;
+    const indexVersion = index ? index.version : null;
+    const indexCount = index ? index.count : null;
+
+    let geoCache = uvRangeCache.get(geometry);
+    if (!geoCache) {
+      geoCache = new Map();
+      uvRangeCache.set(geometry, geoCache);
+    }
+    const cacheKey = `${attrName}\0${drawStart}\0${drawEnd}`;
+    const cached = geoCache.get(cacheKey);
+    if (
+      cached &&
+      cached.uvAttr === uvAttr &&
+      cached.uvVersion === uvVersion &&
+      cached.uvCount === uvCount &&
+      cached.uvItemSize === uvItemSize &&
+      cached.uvOffset === uvOffset &&
+      cached.uvStride === uvStride &&
+      cached.uvArrayLen === uvArrayLen &&
+      cached.indexAttr === index &&
+      cached.indexVersion === indexVersion &&
+      cached.indexCount === indexCount
+    ) {
+      return cached.result;
+    }
+
+    const record = (result) => {
+      geoCache.set(cacheKey, {
+        uvAttr,
+        uvVersion,
+        uvCount,
+        uvItemSize,
+        uvOffset,
+        uvStride,
+        uvArrayLen,
+        indexAttr: index,
+        indexVersion,
+        indexCount,
+        result,
+      });
+      return result;
+    };
+
+    if (!uvAttr) {
+      return record({ ok: false, reason: `Missing UV attribute '${attrName}' for channel ${channel}` });
+    }
+    if (typeof uvAttr.itemSize !== "number" || uvAttr.itemSize !== 2) {
+      return record({
+        ok: false,
+        reason: `Structurally invalid UV attribute '${attrName}' (expected itemSize 2, got ${String(uvAttr.itemSize)})`,
+      });
+    }
+    if (
+      typeof uvAttr.getX !== "function" ||
+      typeof uvAttr.getY !== "function" ||
+      typeof uvAttr.count !== "number" ||
+      !Number.isInteger(uvAttr.count) ||
+      uvAttr.count <= 0
+    ) {
+      return record({
+        ok: false,
+        reason: `Structurally invalid UV attribute '${attrName}' (missing accessors or zero count)`,
+      });
+    }
+    if (uvAttr.isInterleavedBufferAttribute) {
+      const data = uvAttr.data;
+      const stride = data ? data.stride : NaN;
+      const len = data && data.array ? data.array.length : -1;
+      if (
+        !data ||
+        !data.array ||
+        !Number.isInteger(stride) ||
+        stride < 2 ||
+        !Number.isInteger(uvAttr.offset) ||
+        uvAttr.offset < 0 ||
+        (uvAttr.count - 1) * stride + uvAttr.offset + 2 > len
+      ) {
+        return record({
+          ok: false,
+          reason: `Structurally invalid interleaved UV attribute '${attrName}'`,
+        });
+      }
+    } else if (!uvAttr.array || typeof uvAttr.array.length !== "number" || uvAttr.count * uvAttr.itemSize > uvAttr.array.length) {
+      return record({
+        ok: false,
+        reason: `Structurally invalid UV attribute '${attrName}' (backing array shorter than count * itemSize)`,
+      });
+    }
+
+    if (index && typeof index.getX !== "function") {
+      return record({ ok: false, reason: `Structurally invalid geometry index buffer for '${attrName}'` });
+    }
+
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    let sampled = 0;
+
+    for (let i = drawStart; i < drawEnd; i++) {
+      const vi = index ? index.getX(i) : i;
+      if (!Number.isInteger(vi) || vi < 0 || vi >= uvAttr.count) {
+        return record({
+          ok: false,
+          reason: `Structurally invalid UV attribute '${attrName}' (vertex index ${vi} out of bounds for count ${uvAttr.count})`,
+        });
+      }
+      const u = uvAttr.getX(vi);
+      const v = uvAttr.getY(vi);
+      if (!Number.isFinite(u) || !Number.isFinite(v)) {
+        return record({
+          ok: false,
+          reason: `Non-finite UV coordinates in '${attrName}' at vertex ${vi} (u=${u}, v=${v})`,
+        });
+      }
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+      sampled++;
+    }
+
+    if (sampled > 0 && maxU - minU <= 1e-6 && maxV - minV <= 1e-6) {
+      return record({
+        ok: false,
+        reason: `Completely collapsed UVs in '${attrName}' across ${sampled} active vertices (u=${Number(minU.toFixed(6))}, v=${Number(minV.toFixed(6))})`,
+      });
+    }
+    return record({ ok: true });
+  };
+
+  const inspectMaterialGroup = (assetName, mesh, geometry, mat, matIndex, group, t) => {
+    if (!mat || mat.visible === false) return;
+    if (mat.isShaderMaterial || mat.isRawShaderMaterial) return;
+    const isStandardSurface = Boolean(
+      mat.isMeshStandardMaterial ||
+      mat.isMeshBasicMaterial ||
+      mat.isMeshLambertMaterial ||
+      mat.isMeshPhongMaterial ||
+      mat.isMeshToonMaterial ||
+      mat.isMeshMatcapMaterial
+    );
+    if (!isStandardSurface) return;
+
+    const index = geometry.index || null;
+    const position = geometry.attributes ? geometry.attributes.position : null;
+    const maxCount = index ? index.count : (position ? position.count : 0);
+    if (maxCount <= 0) return;
+
+    const drawRange = geometry.drawRange || { start: 0, count: Infinity };
+    let drawStart = Number.isFinite(drawRange.start) ? Math.max(0, drawRange.start) : 0;
+    let drawEnd = Number.isFinite(drawRange.count) ? Math.min(maxCount, drawStart + Math.max(0, drawRange.count)) : maxCount;
+    if (group) {
+      drawStart = Math.max(drawStart, Math.max(0, group.start || 0));
+      drawEnd = Math.min(drawEnd, (group.start || 0) + Math.max(0, group.count || 0));
+    }
+    if (drawEnd <= drawStart) return;
+
+    for (const [mapName, gate] of UV_MAP_FIELDS) {
+      if (gate && !gate(mat)) continue;
+      const tex = mat[mapName];
+      if (!tex || !tex.isTexture) continue;
+
+      const channel = tex.channel === undefined ? 0 : tex.channel;
+      const isSupportedChannel = typeof channel === "number" && Number.isInteger(channel) && channel >= 0 && channel <= MAX_SUPPORTED_UV_CHANNEL;
+      const attrName = isSupportedChannel ? (channel === 0 ? "uv" : `uv${channel}`) : null;
+      const check = validateUvRange(geometry, attrName, channel, drawStart, drawEnd);
+      if (!check.ok) {
+        const dedupKey = `${mesh.uuid}\0${matIndex}\0${mat.uuid || ""}\0${mapName}\0${channel}\0${check.reason}`;
+        if (seenMaterialWarnings.has(dedupKey)) continue;
+        seenMaterialWarnings.add(dedupKey);
+        materialWarnings.push({
+          t,
+          asset: assetName,
+          mesh: mesh.name || "(unnamed mesh)",
+          material: mat.name || mat.type || "(unnamed material)",
+          map: mapName,
+          channel,
+          attribute: attrName,
+          reason: check.reason,
+        });
+      }
+    }
+  };
+
+  const inspectSceneMaterials = (assetsMap, t) => {
+    for (const [assetName, root] of Object.entries(assetsMap || {})) {
+      if (!root || typeof root.traverse !== "function") continue;
+      root.traverse((node) => {
+        if (!node || !node.isMesh || !node.geometry) return;
+        const geometry = node.geometry;
+        if (Array.isArray(node.material)) {
+          const groups = Array.isArray(geometry.groups) ? geometry.groups : [];
+          for (const group of groups) {
+            if (!group || typeof group.materialIndex !== "number") continue;
+            const mat = node.material[group.materialIndex];
+            inspectMaterialGroup(assetName, node, geometry, mat, group.materialIndex, group, t);
+          }
+        } else {
+          inspectMaterialGroup(assetName, node, geometry, node.material, 0, null, t);
+        }
+      });
+    }
+  };
+
   // 3. Step every `step` seconds across [0, duration]
   const raycaster = new T.Raycaster();
   const downDir = new T.Vector3(0, -1, 0);
@@ -140,6 +435,9 @@ AUDIT_JS = """async ([duration, step, minClearance, expectedAssets, width, heigh
   for (let i = 0; i < count; i++) {
     const t = Math.min(duration, Number((i * step).toFixed(4)));
     await seekTo(t);
+
+    const frameAssets = typeof audit.getAssets === "function" ? (audit.getAssets(t) || {}) : (audit.assets || {});
+    inspectSceneMaterials(frameAssets, t);
 
     const cam = audit.camera;
     if (!cam) throw new Error("MOTIONLAB_3D_AUDIT.camera is required.");
@@ -214,11 +512,14 @@ AUDIT_JS = """async ([duration, step, minClearance, expectedAssets, width, heigh
     step_s: step,
     min_clearance_m: minClearance,
     deterministic_seek: deterministic,
+    deterministic_seek_exact: exactSeek,
+    seek_readback: {total_pixels: totalPixels, changed_pixels: changedPixels, max_channel_delta: maxChannelDelta, allowed_pixels: allowedPixels, accepted_quantization: acceptedQuantization},
     assets_logged: assetLogs,
     asset_failures: assetFailures,
     terrain_failures: terrainFailures,
     occlusion_failures: occlusionFailures,
     grounding_failures: groundingFailures,
+    material_warnings: materialWarnings,
   };
 }"""
 
@@ -284,7 +585,14 @@ def main():
     any_fail = bool(encoding_failures)
 
     workspace_root = Path(__file__).resolve().parents[2]
-    url_ctx = serve_workspace(workspace_root, args.scene) if args.serve else nullcontext(args.scene.resolve().as_uri())
+    scene_resolved = args.scene.resolve()
+    if scene_resolved.is_relative_to(workspace_root.resolve()):
+        serve_root = workspace_root
+    elif scene_resolved.parent.name == "compositions" and (scene_resolved.parent.parent / "core").is_dir():
+        serve_root = scene_resolved.parent.parent
+    else:
+        serve_root = scene_resolved.parent
+    url_ctx = serve_workspace(serve_root, scene_resolved) if args.serve else nullcontext(scene_resolved.as_uri())
 
     with url_ctx as scene_url, sync_playwright() as pw:
         browser = launch_browser(pw, args.software)
@@ -340,7 +648,7 @@ def main():
         browser.close()
 
     report = {"scene": str(args.scene), "encoding_failures": encoding_failures, "audits": results, "passed": not any_fail}
-    out_path = args.output or (args.scene.parent / "audit_3d_scene.json")
+    out_path = args.output or (args.scene.parent / f"audit_3d_{args.scene.stem}.json")
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     for res in results:
@@ -354,6 +662,7 @@ def main():
             f"terrain_failures={len(res['terrain_failures'])}, "
             f"occlusion_failures={len(res['occlusion_failures'])}, "
             f"grounding_failures={len(res['grounding_failures'])}, "
+            f"material_warnings={len(res['material_warnings'])}, "
             f"encoding_failures={len(encoding_failures)}, "
             f"page_errors={len(res['page_errors'])}"
         )

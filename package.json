@@ -1,13 +1,17 @@
 {
   "name": "motionlab-engine",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=22.19.0"
   },
   "scripts": {
-    "hf": "hyperframes"
+    "hf": "hyperframes",
+    "sync:three": "node core/sync-three.mjs",
+    "postinstall": "npm run sync:three"
   },
   "dependencies": {
-    "hyperframes": "0.10.42"
+    "hyperframes": "0.10.42",
+    "three": "0.187.0"
   }
 }

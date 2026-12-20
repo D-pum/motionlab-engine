@@ -1,4 +1,4 @@
-"""Global static asset cache manager for MotionLab (Blender studio rig, HDRIs, fonts, foley, Kokoro TTS)."""
+"""Global static asset cache manager for MotionLab (Blender studio rig, HDRIs, fonts, foley, and legacy Kokoro cache)."""
 from __future__ import annotations
 
 import argparse

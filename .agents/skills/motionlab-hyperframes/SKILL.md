@@ -9,77 +9,53 @@ description: >-
 
 # MotionLab HyperFrames Production
 
-MotionLab's production engine is **HyperFrames** (`1080×1920`, `30 fps`, H.264 + `48 kHz` AAC, up to `90 s`; `1920×1080` only when requested). Read [AGENTS.md](../../../AGENTS.md), [DIRECTOR-NOTES.md](../../../docs/DIRECTOR-NOTES.md), and the global HyperFrames skill if installed. Where generic `/hyperframes` defaults conflict with MotionLab (e.g., 16:9 default, skipping VO/captions, or pausing at Studio preview), **root `AGENTS.md` wins**: synthesize Kokoro voiceover + Stickman captions and deliver `master.mp4` autonomously unless the user asks for an unvoiced cut or a preview stop.
+Follow [AGENTS.md](../../../AGENTS.md) for the canonical 3-step loop, safe-zone limits, audio LUFS targets, and Mode 2 cleanup, and use [patterns.md](./references/patterns.md) for copy-ready 4-lane skeletons, Three.js `hf-seek`, Blender `<video>` lanes, pixel-canvas rules, and the Self-Heal Error Map.
 
-Use [patterns.md](./references/patterns.md) for copy-ready 4-lane skeletons, Three.js `hf-seek`, Blender video lanes, crisp pixel-canvas rules, and the Self-Heal Error Map.
+## Tool Routing & Upstream Skill Overrides
 
-## Tool Routing (`motionlab-engine` MCP + Windows CLI)
-
-Prefer `motionlab-engine` MCP tools (`init_episode`, `generate_voice_and_captions`, `hyperframes_check`, `hyperframes_snapshot`, `audit_3d_scene`, `audit_audio`, `verify_and_preview`). For long `--quality delivery` MP4 encodes, run the CLI in the background so Chrome GPU captures don't hit MCP timeouts:
-
-```powershell
-node "node_modules/hyperframes/bin/hyperframes.mjs" <command>
-```
-
-Search `hyperframes-registry` (`catalog` / `add`) before hand-coding common transitions, overlays, or charts.
-
-## Step 1: Scaffold & Lock Timing First
-
-1. Scaffold `productions/<slug>/` via `motionlab-engine` MCP (`init_episode(slug=...)`) or CLI:
-   ```powershell
-   node "node_modules/hyperframes/bin/hyperframes.mjs" init productions/<slug> --skip-skills --non-interactive --resolution portrait
-   ```
-2. Write `voice_cues.json`, generate `voice.wav` + `voice_timings.json` + `words.json` + `compositions/captions.html` via `motionlab-engine` MCP (`generate_voice_and_captions`), and build `sfx_mix.wav` + `mix.wav` via [motionlab-audio-voice](../motionlab-audio-voice/SKILL.md).
-3. Derive scene `data-start` / `data-duration` in `index.html` directly from `voice_timings.json` cue boundaries, and lock `#root data-duration` and `sound.py DURATION` to `last_cue_end + tail` (never truncate final syllables).
-
-## Step 2: 4-Lane Composition Architecture
-
-Follow [patterns.md](./references/patterns.md):
-
-* **Multi-Platform Shorts Safe-Box (`1080×1920`, IG Reels + TikTok + YT Shorts):** Keep primary visuals inside `left: 118px; right: 210px; top: 295px; height: 850px` (and keep elements in the `y: 950–1650` zone within `width <= 600px` / `right >= 260px` to clear TikTok's right icon rail). Reserve `top: 1180px; height: 170px; left: 118px; right: 210px` for Stickman captions so the bottom `570px` stays clear of Reels/TikTok descriptions. Keep **rendered screen text `>= 28px`** everywhere (scale SVG `<text>` font-size to `>= 34–38` inside smaller `viewBox` boxes).
-* **Lane 1 (`data-track-kind="graphics"`, `z-index: 1`):** Sequential scene sub-compositions (`compositions/s01_*.html` .. `s0N_*.html`) or Blender-rendered `<video>` hero clips.
-* **Lane 2 (`data-track-kind="graphics"`, `z-index: 20`):** Transition overlays (`compositions/flash_cut.html`, `0.25 s` at `cutTime - 0.05`).
-* **Lane 3 (`data-track-kind="captions"`, `z-index: 30`):** `compositions/captions.html` generated from `words.json`:
+- **MCP + pinned local CLI (`0.10.42`):** Prefer `motionlab-engine` MCP tools (`init_episode`, `generate_voice_and_captions`, `hyperframes_check`, `hyperframes_snapshot`, `audit_3d_scene`, `audit_audio`, `patch_segment`, `verify_and_preview`). For direct commands or long `--quality delivery` MP4 encodes, always run the repo-pinned CLI:
   ```powershell
-  .venv/Scripts/python.exe .agents/skills/motionlab-hyperframes/scripts/build_captions_html.py productions/<slug> --normalize-display
+  node "node_modules/hyperframes/bin/hyperframes.mjs" <command>          # from repo root
+  node "../../node_modules/hyperframes/bin/hyperframes.mjs" <command>    # from productions/<slug>/
   ```
-* **Lane 4 (Audio, `data-track-index="4"`):** `<audio id="master-mix" class="clip" src="mix.wav" data-start="0" data-duration="<DURATION>" data-track-index="4" data-volume="1"></audio>`.
+- **Upstream HyperFrames skills:** Reuse upstream/global HyperFrames skills (`/hyperframes`, `/hyperframes-cli`, `/hyperframes-registry`, `/media-use`, `/style-sampling`, `/figma`) strictly for composition techniques and registry ideas, executing them under MotionLab's pinned CLI and contract:
+  - **Never** run `<SKILLS>/hyperframes/scripts/plugin-cli.mjs`, bare `npx hyperframes`, `--cli-version latest`, usage beacons (`events`), `skills update`, or `upgrade` (those bypass `0.10.42` in `package.json`).
+  - **Never** adopt upstream `1920×1080` defaults, drop VO/Stickman captions unless an unvoiced cut was requested, pause at `hyperframes preview`, emit desktop-app ("Framey" / `open` / `catch-up`) prompts, or route renders to `cloud`/`lambda`/`cloudrun` unless the user explicitly requests them. Preserve any user-requested review stop.
 
-## Visual Craft & Determinism Rules
+## Local Registry Workflow (`catalog` & `add`)
 
-* **Implement the chosen `STYLE.md` literally:** Read `vendor/lemo-opuscar/styles/<slug>/STYLE.md` once and execute its physical grammar, typography, and native moves. Never default to generic rounded dark SaaS cards.
-* **No static holds:** Every shot needs continuous life (photo Ken Burns `1.0 -> 1.06`, SVG stroke draw, clockwork/playhead drift, or progressive chart/matrix builds) and a visual state change every `1–2 s`.
-* **Media, facts & credits:** Source/resize photos (`<= 1600 px`), verify claims in `FACTS.md`, and log attributions in `CREDITS.md` per [motionlab-research-media](../motionlab-research-media/SKILL.md).
-* **HyperFrames contract:** Wrap scenes in `<template>` with `#root { position: absolute; inset: 0; overflow: hidden; }`; use `gsap.fromTo(...)` (never `from(...)`); register `window.__timelines[id] = tl` last; zero `Date.now()`, unseeded `Math.random()`, `repeat: -1`, or runtime network fetches; keep all edits explicit UTF-8.
-
-## 3D Scenes Inside HyperFrames (Three.js + Blender/Sand3D)
-
-When a shot earns physical 3D:
-1. Build low-poly blockout -> beveled high-fidelity `.glb` hero models (`build_3d_asset` MCP or Sand3D/`bpy`, or fast `BLENDER_EEVEE` `<video>` clips) via [motionlab-3d-asset-associate](../motionlab-3d-asset-associate/SKILL.md).
-2. For live Three.js `<canvas>` sub-compositions (`antialias: true`, `RoomEnvironment`, no RTX raytracing), drive motion from `hf-seek`, expose `window.MOTIONLAB_3D_AUDIT`, and pass `audit_3d_scene` via `motionlab-engine` MCP before rendering:
-   ```powershell
-   .venv/Scripts/python.exe workflows/audits/audit_3d_scene.py productions/<slug>/compositions/<scene>.html --duration <S> --output productions/<slug>/audit_3d_scene.json
-   ```
-
-## Step 3: Verify, Inspect, and Deliver
-
-Run `hyperframes_check` and `hyperframes_snapshot` via `motionlab-engine` MCP (or run CLI inside `productions/<slug>/`):
+Before hand-coding named transitions, overlays, or charts, search the HyperFrames registry (`452` indexed items) using the pinned CLI—never download an entire category or tag by default:
 
 ```powershell
-$hf = "../../node_modules/hyperframes/bin/hyperframes.mjs"
-node $hf lint --json
-node $hf check --json
-node $hf snapshot --at 1,8,20,38,55,70
+node "node_modules/hyperframes/bin/hyperframes.mjs" catalog --query "<english move>" --type block --json
+node "node_modules/hyperframes/bin/hyperframes.mjs" add <exact-item-name> --dir "productions/<slug>" --no-clipboard --json
 ```
 
-1. Resolve every `lint` and `check` error using the Self-Heal Error Map in [patterns.md](./references/patterns.md).
-2. Inspect snapshot PNGs visually (`read_file` or returned `hyperframes_snapshot` images) for safe-box framing, phone-size legibility, UTF-8 glyphs, and caption contrast.
-3. Render delivery master via backgrounded CLI (omit GPU flags on software hosts, `--gpu --browser-gpu --workers 2` on 16 GB Windows laptops, with `window.__timelines[id]` registered under `if (window.gsap)` on `hf-seek` scenes so workers never stall 45 s):
+- **Pinning & resolution:** `productions/<slug>/hyperframes.json` configures `registry` (`https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry`) and install paths (`compositions/`, `compositions/components/`, `assets/`). `add` fetches named item files over HTTPS (while `catalog` searches cached manifests offline), updates `hyperframes.json` (`registryItems`), and records SHA-256 checksums in `hyperframes.lock.json` so local edits are preserved unless `--force` is passed.
+- **Pass exact item names only** (never a bare tag like `add captions`, which pulls all items with that tag), adapt installed markup for MotionLab's `1080×1920` safe-box, zero CDN fetches, and guarded `window.__timelines`, and remove unused `compositions/components/` during Mode 2 cleanup.
+
+## Step 1: Scaffold & Lock Timing
+
+1. Scaffold `productions/<slug>/` via `motionlab-engine` MCP (`init_episode(slug=...)`, which strips upstream `_shared/AGENTS.md`/`CLAUDE.md` copies while preserving custom authored episode docs, provisions `core/` + local `./assets/gsap.min.js`, and writes the neutral 4-lane `index.html`, `compositions/s01_scene.html`—or Three.js `tier2a` starter scaffold with `include_3d=true`—and optional `sound.py`). CLI `init productions/<slug> --skip-skills --non-interactive --resolution portrait` still requires `tools/engine_router.py`, manual GSAP localization, and deleting upstream `_shared` `AGENTS.md`/`CLAUDE.md` copies.
+   - `build_captions_html.py` uses offline bundled HyperFrames font families by default (zero remote `fonts.googleapis.com` links) and accepts `--font-family` / `--font-file` for explicit local `@font-face` fonts under `assets/fonts/`.
+2. Generate `voice.wav`, `voice_timings.json`, `words.json`, and `compositions/captions.html` via `generate_voice_and_captions` and build audio via [motionlab-audio-voice](../motionlab-audio-voice/SKILL.md).
+3. Derive `index.html` scene `data-start` / `data-duration` from `voice_timings.json`, locking `#root[data-duration]` and `sound.py DURATION` to `last_cue_end + tail`.
+
+## Step 2: Build, Composition Contract & Specialist Branches
+
+- **4-lane root & contract:** Follow [patterns.md](./references/patterns.md) (`Lane 1` `graphics`, `Lane 2` transitions, `Lane 3` `captions`, `Lane 4` `audio`). Keep `#root { position: absolute; inset: 0; overflow: hidden; }` inside `<template>`, use `gsap.fromTo(...)` (never `from(...)`), register `window.__timelines[id] = tl` last, zero `Date.now()` / unseeded `Math.random()` / `repeat: -1` / runtime network fetches, keep continuous motion (`1–2 s` state shifts, literal `STYLE.md` execution, no generic SaaS boxes), and keep all edits explicit UTF-8.
+- **2D (`tier1`) vs. 3D (`tier2a` / `tier2b`):** For 2D beats, stay in native HTML/CSS/GSAP/Canvas + `core/aeMotion.js`. Only when a shot earns physical 3D:
+  1. Provision `core/` + local Three.js (`0.187.0`) via `init_episode` or `tools/engine_router.py` (older episodes keep frozen `core/` copies; `engine_router.py` does not localize GSAP) and author `.glb` heroes or `BLENDER_EEVEE` clips per [motionlab-3d-asset-associate](../motionlab-3d-asset-associate/SKILL.md).
+  2. Drive Three.js scenes from absolute `hf-seek` time using `core/studioStage.js` default lighting (`Aloof Desk` lightmap deferred), `window.MOTIONLAB_3D_AUDIT.assets`/`getAssets(t)`, `.needsUpdate = true` on mutated buffers, and `samplePoissonXZ` (`core/poissonPlacement.js`) where organic scatter is needed.
+  3. Run `audit_3d_scene` (writing `audit_3d_<scene-stem>.json`) before rendering, resolving actionable `material_warnings` on UV-mapped materials while preserving both untextured/map-free materials and textured stylized models (see [Material readiness and UV audit](../../../docs/VISUAL-REFINEMENT.md#material-readiness-and-uv-audit)).
+  4. For refinement passes, follow [VISUAL-REFINEMENT.md](../../../docs/VISUAL-REFINEMENT.md), inspect `visual_preflight` `540×960` phone-size previews (saving each `report_path`/`strip_path` reference), inspect full-resolution `hyperframes_snapshot` captures or decoded frames for `1080×1920` review, and benchmark costly effects with matched settings.
+
+## Step 3: Verify, Render, Deliver & Patch
+
+1. Run `hyperframes_check` + `hyperframes_snapshot` (or inside `productions/<slug>/`: `node $hf lint --json`, `node $hf check --json`, `node $hf snapshot --at ...`), fixing errors via the Self-Heal Error Map in [patterns.md](./references/patterns.md) and inspecting full-resolution snapshots visually.
+2. Render delivery MP4 via backgrounded CLI inside `productions/<slug>/` (`--gpu --browser-gpu --workers 2` on supported 16 GB Windows hosts, omitting GPU flags on software hosts; register guarded `window.__timelines[id]` under `if (window.gsap)` on `hf-seek` scenes):
    ```powershell
-   node $hf render --quality delivery --gpu --browser-gpu --workers 2 -o master.mp4
+   node "../../node_modules/hyperframes/bin/hyperframes.mjs" render --quality delivery --gpu --browser-gpu --workers 2 -o master.mp4
    ```
-4. Verify full decode, stream specs, LUFS loudness, voice sync, and contact sheet via `verify_and_preview` MCP (or CLI):
-   ```powershell
-   ../../.venv/Scripts/python.exe ../../workflows/audits/verify_export.py master.mp4 --voice voice.wav --audio-mode voice_mix --sheet-out master_sheet.jpg --json-out master_qc.json
-   ```
-   Inspect `master_sheet.jpg` visually, then run the **Mode 2 (Instant Re-render Ready) cleanup** inside `productions/<slug>/`: keep `mix.wav` + editable source + `master.mp4` + QC/docs, and remove `.hyperframes/`, `.hf-snap/`, `voice.wav`, `sfx_mix.wav`, `mix.m4a`, `*_decode.log`, episode `AGENTS.md`/`CLAUDE.md`, unused `compositions/components/`, and any `0`-byte files.
+3. Run `verify_and_preview` (or `verify_export.py`), inspect `master_sheet.jpg`, and perform Mode 2 cleanup per [AGENTS.md](../../../AGENTS.md).
+4. **Authorized revisions (`patch_segment`):** When duration, resolution, and fps remain unchanged, call `patch_segment` (or `tools/patch_segment.py`) to align `[start_sec, end_sec]` outward to keyframes, re-render that window (software default for GOP alignment), splice via `-c:v copy` (re-muxing `mix.wav`), preserve `<stem>.prepatch.mp4` after `-xerror` decode verification, and re-run `verify_and_preview` + contact-sheet inspection before clearing the backup.

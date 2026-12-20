@@ -1,0 +1,122 @@
+[
+  {
+    "id": "aeroplane_drone",
+    "category": "beds",
+    "path": "assets/sfx/beds/aeroplane_drone.wav",
+    "duration_sec": 6.954376
+  },
+  {
+    "id": "ambient_wind",
+    "category": "beds",
+    "path": "assets/sfx/beds/ambient_wind.wav",
+    "duration_sec": 8.606508
+  },
+  {
+    "id": "clock_ticking",
+    "category": "beds",
+    "path": "assets/sfx/beds/clock_ticking.wav",
+    "duration_sec": 4.0
+  },
+  {
+    "id": "door_clunk",
+    "category": "impacts",
+    "path": "assets/sfx/impacts/door_clunk.wav",
+    "duration_sec": 0.568889
+  },
+  {
+    "id": "harsh_thud",
+    "category": "impacts",
+    "path": "assets/sfx/impacts/harsh_thud.wav",
+    "duration_sec": 0.507937
+  },
+  {
+    "id": "impact_heavy_dull",
+    "category": "impacts",
+    "path": "assets/sfx/impacts/impact_heavy_dull.wav",
+    "duration_sec": 0.417959
+  },
+  {
+    "id": "industrial_door_close",
+    "category": "impacts",
+    "path": "assets/sfx/impacts/industrial_door_close.wav",
+    "duration_sec": 0.812698
+  },
+  {
+    "id": "hydraulic_up",
+    "category": "risers",
+    "path": "assets/sfx/risers/hydraulic_up.wav",
+    "duration_sec": 1.126168
+  },
+  {
+    "id": "stone_rumble",
+    "category": "risers",
+    "path": "assets/sfx/risers/stone_rumble.wav",
+    "duration_sec": 0.719819
+  },
+  {
+    "id": "sweep_quick_1",
+    "category": "whooshes",
+    "path": "assets/sfx/whooshes/sweep_quick_1.wav",
+    "duration_sec": 0.626939
+  },
+  {
+    "id": "whoosh_1",
+    "category": "whooshes",
+    "path": "assets/sfx/whooshes/whoosh_1.wav",
+    "duration_sec": 0.325079
+  },
+  {
+    "id": "whoosh_2",
+    "category": "whooshes",
+    "path": "assets/sfx/whooshes/whoosh_2.wav",
+    "duration_sec": 0.766259
+  },
+  {
+    "id": "clock_tick_only",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/clock_tick_only.wav",
+    "duration_sec": 0.940408
+  },
+  {
+    "id": "metal_blunt_tap",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/metal_blunt_tap.wav",
+    "duration_sec": 0.417959
+  },
+  {
+    "id": "page_turn",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/page_turn.wav",
+    "duration_sec": 0.905578
+  },
+  {
+    "id": "slide_and_click",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/slide_and_click.wav",
+    "duration_sec": 0.812698
+  },
+  {
+    "id": "socket_switch_on",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/socket_switch_on.wav",
+    "duration_sec": 0.16254
+  },
+  {
+    "id": "synth_confirmation",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/synth_confirmation.wav",
+    "duration_sec": 2.527347
+  },
+  {
+    "id": "white_noise_short",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/white_noise_short.wav",
+    "duration_sec": 1.087188
+  },
+  {
+    "id": "wood_small_hollow",
+    "category": "tactile",
+    "path": "assets/sfx/tactile/wood_small_hollow.wav",
+    "duration_sec": 0.452789
+  }
+]

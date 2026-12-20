@@ -1,4 +1,4 @@
-"""Headless Tier 2B BLENDER_EEVEE hero clip renderer with global studio_rig.blend cache, 3-frame preflight, and budget step-down."""
+"""Headless Tier 2B BLENDER_EEVEE hero clip renderer with global studio_rig.blend cache, 3-frame preflight, and fixed per-clip quality."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HW_CONFIG_PATH = REPO_ROOT / "core" / "hwConfig.json"
@@ -106,13 +106,21 @@ def configure_eevee_from_hw(
     if hasattr(scene.render, "motion_blur_shutter"):
         scene.render.motion_blur_shutter = float(eevee_cfg.get("motion_blur_shutter", 0.5))
 
+    return eevee_render_settings(scene, preflight=preflight)
+
+
+def eevee_render_settings(scene: Any, *, preflight: bool = False) -> dict[str, Any]:
+    e = scene.eevee
     return {
         "engine": "BLENDER_EEVEE",
-        "taa_render_samples": taa,
-        "volumetric_tile_size": vol_tile,
-        "volumetric_samples": vol_samples,
-        "shadow_resolution_scale": shadow_scale,
-        "use_motion_blur": motion_blur,
+        "taa_render_samples": e.taa_render_samples,
+        "volumetric_tile_size": e.volumetric_tile_size,
+        "volumetric_samples": e.volumetric_samples,
+        "use_volumetric_shadows": e.use_volumetric_shadows,
+        "volumetric_shadow_samples": e.volumetric_shadow_samples,
+        "shadow_resolution_scale": e.shadow_resolution_scale,
+        "use_motion_blur": scene.render.use_motion_blur,
+        "resolution_percentage": scene.render.resolution_percentage,
         "preflight": preflight,
     }
 
@@ -256,6 +264,49 @@ def _step_down_eevee(scene: Any, stage: int, log: list[str]) -> None:
         log.append("step_down_4: resolution_percentage=75, taa=12")
 
 
+def select_eevee_quality(
+    scene: Any,
+    total_frames: int,
+    budget_s: float,
+    render_probe: Callable[[int], float],
+    *,
+    quality_stage: int | None = None,
+) -> dict[str, Any]:
+    """Choose one quality for the whole clip, using a small number of timed frames."""
+    if quality_stage is not None and not 0 <= quality_stage <= 4:
+        raise ValueError("EEVEE quality_stage must be between 0 and 4")
+    step_downs: list[str] = []
+    probes: list[dict[str, Any]] = []
+    selected = 0
+    if quality_stage is not None:
+        for stage in range(1, quality_stage + 1):
+            _step_down_eevee(scene, stage, step_downs)
+        selected = quality_stage
+    elif total_frames >= 10:
+        # Separate shader/renderer warm-up from two steady-state samples.
+        # Count setup time once, rather than multiplying it by every frame.
+        samples = (max(1, total_frames // 2), total_frames)
+        spent = 0.0
+        for stage in range(5):
+            if stage:
+                _step_down_eevee(scene, stage, step_downs)
+            warmup = render_probe(samples[0])
+            seconds = [render_probe(frame) for frame in samples]
+            spent += warmup + sum(seconds)
+            projected = spent + total_frames * (sum(seconds) / len(seconds))
+            probes.append({
+                "stage": stage,
+                "frames": list(samples),
+                "warmup_seconds": round(warmup, 3),
+                "seconds": [round(value, 3) for value in seconds],
+                "projected_total_s": round(projected, 3),
+            })
+            selected = stage
+            if projected <= budget_s:
+                break
+    return {"quality_stage": selected, "step_downs": step_downs, "quality_probes": probes}
+
+
 def render_eevee_clip(
     *,
     scene_script: Path | None,
@@ -269,9 +320,12 @@ def render_eevee_clip(
     preflight_frames: list[int] | None = None,
     use_cycles: bool = False,
     budget_s: float | None = None,
+    quality_stage: int | None = None,
     transparent: bool = False,
     force_rebuild_rig: bool = False,
 ) -> dict[str, Any]:
+    if quality_stage is not None and (use_cycles or preflight):
+        raise ValueError("quality_stage applies to EEVEE delivery renders")
     _ensure_bpy_interpreter()
     import bpy  # type: ignore
 
@@ -332,29 +386,39 @@ def render_eevee_clip(
 
     output_path = output_path.resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = Path(tempfile.mkdtemp(prefix="ml_eevee_frames_"))
-    step_downs: list[str] = []
-    current_stage = 0
+    # Blender treats braces in file paths as template expressions. The Windows
+    # sandbox temp directory can contain such braces, so keep frame scratch in the
+    # engine workspace instead.
+    scratch = REPO_ROOT / "tools" / "temp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="ml_eevee_frames_", dir=scratch))
+    quality = {"quality_stage": None, "step_downs": [], "quality_probes": []}
 
-    t_render0 = time.perf_counter()
     try:
+        probe_started = time.perf_counter()
+        if not use_cycles:
+            def render_probe(frame: int) -> float:
+                started = time.perf_counter()
+                scene.frame_set(frame)
+                bpy.ops.render.render(write_still=False)
+                return time.perf_counter() - started
+
+            quality = select_eevee_quality(
+                scene, total_frames, effective_budget, render_probe, quality_stage=quality_stage
+            )
+            render_cfg = eevee_render_settings(scene)
+        probe_elapsed = time.perf_counter() - probe_started
+
+        t_render0 = time.perf_counter()
         for frame_idx in range(1, total_frames + 1):
             scene.frame_set(frame_idx)
             scene.render.filepath = str(tmp_dir / f"frame_{frame_idx:04d}.png")
             bpy.ops.render.render(write_still=True)
-
-            done = frame_idx
-            if done >= 8 and done % 10 == 0 and done < total_frames:
-                elapsed = time.perf_counter() - t_render0
-                projected = (elapsed / done) * total_frames
-                if projected > effective_budget * 0.90 and current_stage < 4:
-                    current_stage += 1
-                    _step_down_eevee(scene, current_stage, step_downs)
-
         render_elapsed = time.perf_counter() - t_render0
 
         t_enc0 = time.perf_counter()
         if transparent or output_path.suffix.lower() == ".webm":
+            encoder = "libvpx-vp9"
             cmd = [
                 "ffmpeg",
                 "-y",
@@ -364,8 +428,10 @@ def render_eevee_clip(
                 str(fps),
                 "-i",
                 str(tmp_dir / "frame_%04d.png"),
+                "-vf",
+                f"scale={width}:{height}:flags=lanczos",
                 "-c:v",
-                "libvpx-vp9",
+                encoder,
                 "-pix_fmt",
                 "yuva420p",
                 "-crf",
@@ -376,6 +442,7 @@ def render_eevee_clip(
             ]
         else:
             enc_args = list(hw.get("encoder", {}).get("ffmpeg_video_args", ["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"]))
+            encoder = enc_args[enc_args.index("-c:v") + 1] if "-c:v" in enc_args else hw.get("encoder", {}).get("video_codec")
             keyint = int(hw.get("encoder", {}).get("keyframe_interval_s", 2)) * fps
             cmd = [
                 "ffmpeg",
@@ -400,7 +467,7 @@ def render_eevee_clip(
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    total_elapsed = round(render_elapsed + encode_elapsed, 3)
+    total_elapsed = round(probe_elapsed + render_elapsed + encode_elapsed, 3)
     return {
         "mode": "render",
         "output_path": str(output_path),
@@ -408,13 +475,14 @@ def render_eevee_clip(
         "duration_s": duration_s,
         "fps": fps,
         "resolution": [width, height],
+        "quality_probe_elapsed_s": round(probe_elapsed, 3),
         "render_elapsed_s": round(render_elapsed, 3),
         "encode_elapsed_s": round(encode_elapsed, 3),
         "total_elapsed_s": total_elapsed,
         "budget_s": round(effective_budget, 2),
         "within_budget": total_elapsed <= effective_budget,
-        "step_downs": step_downs,
-        "encoder": hw.get("encoder", {}).get("video_codec"),
+        **quality,
+        "encoder": encoder,
         "render_cfg": render_cfg,
     }
 
@@ -433,7 +501,8 @@ def main() -> None:
     parser.add_argument("--frames", type=str, default=None,
                         help="Comma-separated frame numbers to render as low-res stills instead of the default 3")
     parser.add_argument("--cycles", action="store_true", help="Explicitly opt into Cycles (disabled by default)")
-    parser.add_argument("--budget-s", type=float, default=None, help="Hard render budget ceiling in seconds")
+    parser.add_argument("--budget-s", type=float, default=None, help="Target total render budget in seconds")
+    parser.add_argument("--quality-stage", type=int, choices=range(5), help="Pin the EEVEE delivery quality stage (0=full, 4=fastest); omit to select before rendering")
     parser.add_argument("--transparent", action="store_true", help="Render RGBA with film_transparent=True")
     parser.add_argument("--rebuild-rig", action="store_true", help="Force rebuild of cached studio_rig.blend")
     parser.add_argument("--json-out", type=Path, help="Optional path to save run metrics JSON")
@@ -452,6 +521,7 @@ def main() -> None:
                           if args.frames else None),
         use_cycles=args.cycles,
         budget_s=args.budget_s,
+        quality_stage=args.quality_stage,
         transparent=args.transparent,
         force_rebuild_rig=args.rebuild_rig,
     )

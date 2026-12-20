@@ -2,7 +2,19 @@
 
 Default to **`BLENDER_EEVEE`** GPU rasterization for pre-rendered Blender hero clips (fast, smooth GPU utilization, zero heavy Cycles `OPTIX` per-frame raytracing overhead). Only enable `CYCLES` (`OPTIX`) if the user explicitly requests raytraced caustics/refraction.
 
+## Shared EEVEE renderer
+
+Use the existing renderer with a scene script defining `build_scene(bpy, scene, duration_s, fps)`.
+
+```powershell
+tools/sand3d/.venv/Scripts/python.exe tools/blender_eevee.py --scene-script productions/<slug>/assets/scene.py --duration 5 -o productions/<slug>/assets/renders/hero.mp4 --json-out productions/<slug>/eevee_render_metrics.json
+```
+
+It measures warm-up and steady-state samples before the delivery frames, selects one quality profile and keeps it fixed throughout the clip. Review the reported `quality_stage`, `render_cfg` and `within_budget`. For a reviewed delivery profile, pass its `--quality-stage` (0 through 4) to reproduce the settings.
+
 ## Fast EEVEE GPU Helper
+
+For standalone builders that require custom render setup, use the following minimal configuration.
 
 ```python
 import bpy

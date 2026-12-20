@@ -1,12 +1,33 @@
 /**
- * Seekable AE-style motion for HyperFrames. All clocks are in seconds and all
- * screen distances are in composition pixels. No ticker, shaders or dependencies.
+ * Seekable AE-style motion & GSAP element choreography for HyperFrames.
+ * All clocks are in seconds and screen distances are in composition pixels.
+ * Zero Math.random(), zero wall-clock timers, zero network fetches.
  */
 export const CAMERA_DEPTH = Object.freeze({ background: 0.55, hero: 1, type: 1.2 });
 
 const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 const TAU = Math.PI * 2;
 let domFilterCount = 0;
+
+/** Solve a cubic-bezier(x1, y1, x2, y2) timing function deterministically. */
+function cubicBezier(x1, y1, x2, y2) {
+  return (progress) => {
+    const p = clamp(progress);
+    if (p === 0 || p === 1) return p;
+    let low = 0;
+    let high = 1;
+    for (let i = 0; i < 22; i++) {
+      const t = (low + high) * 0.5;
+      const inv = 1 - t;
+      const x = 3 * inv * inv * t * x1 + 3 * inv * t * t * x2 + t * t * t;
+      if (x < p) low = t;
+      else high = t;
+    }
+    const t = (low + high) * 0.5;
+    const inv = 1 - t;
+    return 3 * inv * inv * t * y1 + 3 * inv * t * t * y2 + t * t * t;
+  };
+}
 
 // Invert the time coordinate of the two 85% influence handles. This gives the
 // same steep S-curve as the AE-style cubic-bezier(.85, 0, .15, 1).
@@ -40,11 +61,43 @@ export function snapLock(progress) {
     : 1 + 0.03 * (1 - whipOut((p - peakAt) / (1 - peakAt)));
 }
 
+/** Fast explosive launch -> long taut hang -> crisp settle (AE speed-graph curve). */
+export const expoSnap = cubicBezier(0.08, 0.96, 0.22, 1.0);
+
+/** Sharp baseline mask emergence curve with zero overshoot. */
+export const maskSlide = cubicBezier(0.14, 0.98, 0.20, 1.0);
+
+/** Rapid acceleration into impact followed by tight damped recoil (0 -> 1.045 -> 0.992 -> 1). */
+export function heavySlam(progress) {
+  const p = clamp(progress);
+  if (p === 0 || p === 1) return p;
+  const hitAt = 0.48;
+  if (p <= hitAt) {
+    return 1.045 * whipIn(p / hitAt);
+  }
+  const u = (p - hitAt) / (1 - hitAt);
+  return 1 + 0.045 * Math.exp(-5.2 * u) * Math.cos(Math.PI * 1.5 * u) * (1 - u);
+}
+
+/** Damped spring overshoot settle (0 -> ~1.028 -> ~0.995 -> 1). */
+export function tactileSettle(progress) {
+  const p = clamp(progress);
+  if (p === 0 || p === 1) return p;
+  const raw = 1 - Math.exp(-7.2 * p) * Math.cos(Math.PI * 2.15 * p);
+  const end = 1 - Math.exp(-7.2) * Math.cos(Math.PI * 2.15);
+  return raw / end;
+}
+
 export function registerAEEases(gsap) {
+  if (!gsap || typeof gsap.registerEase !== "function") return;
   gsap.registerEase("ae.whip", whipInOut);
   gsap.registerEase("ae.in", whipIn);
   gsap.registerEase("ae.out", whipOut);
   gsap.registerEase("ae.snap", snapLock);
+  gsap.registerEase("ae.expoSnap", expoSnap);
+  gsap.registerEase("ae.heavySlam", heavySlam);
+  gsap.registerEase("ae.maskSlide", maskSlide);
+  gsap.registerEase("ae.tactileSettle", tactileSettle);
 }
 
 const eventTime = event => typeof event === "number" ? event : event?.t;
@@ -115,8 +168,9 @@ function prepareLayer(state, depth, cover, width, height) {
 }
 
 /**
- * Create one virtual camera per production. Each scene gets a fresh 1.5–3%
- * push, while global handheld sway and authored whip momentum carry across cuts.
+ * Create one virtual camera per production. Each scene gets configurable push
+ * (default 2.5%, or authored per-shot via `shotPushes`), while global handheld
+ * sway and authored whip momentum carry across cuts.
  * A transition is {t, duration, x, y, zoom, kind}; zoom is a log-scale travel.
  */
 export function createVirtualCamera({
@@ -125,6 +179,9 @@ export function createVirtualCamera({
   height = 1080,
   fps = 30,
   push = 0.025,
+  minPush = 0,
+  maxPush = 0.65,
+  shotPushes = null,
   handheld = 1,
   cutTimestamps = [],
   emphasis = [],
@@ -135,7 +192,7 @@ export function createVirtualCamera({
   if (!(Number.isFinite(duration) && duration > 0 && width > 0 && height > 0 && fps > 0)) {
     throw new RangeError("A virtual camera requires a positive duration, frame size and fps.");
   }
-  const amount = clamp(push, 0.015, 0.03);
+  const defaultPush = clamp(Number.isFinite(push) ? push : 0.025, minPush, maxPush);
   const sway = clamp(handheld);
   const moves = transitions.map(move => ({
     t: move.t,
@@ -152,12 +209,23 @@ export function createVirtualCamera({
   let channel;
   const domFilters = new WeakMap();
 
+  function pushForShot(shotIndex) {
+    if (Array.isArray(shotPushes) && Number.isFinite(shotPushes[shotIndex])) {
+      return clamp(shotPushes[shotIndex], minPush, maxPush);
+    }
+    if (shotPushes && typeof shotPushes === "object" && Number.isFinite(shotPushes[shotIndex])) {
+      return clamp(shotPushes[shotIndex], minPush, maxPush);
+    }
+    return defaultPush;
+  }
+
   function sample(time) {
     const t = clamp(time, 0, duration);
     let shot = 0;
     while (shot + 1 < starts.length - 1 && t >= starts[shot + 1]) shot++;
     const shotLength = starts[shot + 1] - starts[shot];
     const progress = clamp((t - starts[shot]) / shotLength);
+    const amount = pushForShot(shot);
     const baseScale = 1 + amount * progress;
 
     // Low-frequency, incommensurate waves keep the frame alive throughout holds.
@@ -177,8 +245,6 @@ export function createVirtualCamera({
       const dt = t - move.t;
       const u = dt / move.duration + 0.5;
       if (u > 0 && u < 1) {
-        // Same screen velocity just before and after the edit. The offset
-        // switches sides at the cut, where the incoming shot takes over.
         const travel = whipInOut(u) - (dt >= 0 ? 1 : 0);
         const epsilon = 0.002;
         const speed = (whipInOut(u + epsilon) - whipInOut(u - epsilon)) / (2 * epsilon * move.duration);
@@ -197,7 +263,6 @@ export function createVirtualCamera({
     const punch = cutPunch(t, hits, { fps });
     const epsilon = 0.25 / fps;
     zoomVelocity += (cutPunch(t + epsilon, hits, { fps }) - cutPunch(t - epsilon, hits, { fps })) / (2 * epsilon * punch);
-    // 180-degree shutter, bounded to avoid costly/smeared full-frame effects.
     const blurX = motionBlur ? clamp(vx / (2 * fps), -18, 18) : 0;
     const blurY = motionBlur ? clamp(vy / (2 * fps), -18, 18) : 0;
     const radialBlur = motionBlur ? clamp(zoomVelocity / (2 * fps), -0.024, 0.024) : 0;
@@ -234,7 +299,6 @@ export function createVirtualCamera({
     }
 
     draw(0, 1);
-    // Only moving frames receive two additional native drawImage samples.
     if (blurred) {
       draw(-1, 0.22);
       draw(1, 0.22);
@@ -259,7 +323,6 @@ export function createVirtualCamera({
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // Actual channel separation, for the two flash frames only. No readback or shaders.
     ctx.globalCompositeOperation = "lighter";
     for (const [color, offset] of [["#ff0000", -flash.chromaticPx], ["#00ff00", 0], ["#0000ff", flash.chromaticPx]]) {
       tint.globalCompositeOperation = "source-over";
@@ -330,8 +393,6 @@ export function createVirtualCamera({
       element.style.transformOrigin = "center";
       element.style.transform = "translate3d(" + transform.x + "px," + transform.y + "px,0) rotate(" + transform.rotation + "rad) scale(" + transform.scale + ")";
     }
-    // Axis-weighted native Gaussian blur and actual channel offsets for DOM.
-    // paint() samples the source along the zoom ray for spatial radial blur.
     const radial = Math.abs(state.blur.zoom) * Math.min(width, height) * 0.1;
     const x = Math.min(8, Math.abs(state.blur.x) * 0.4 + radial);
     const y = Math.min(8, Math.abs(state.blur.y) * 0.4 + radial);
@@ -369,4 +430,387 @@ export function bindCameraTimeline(tl, camera, apply, {
   };
   apply(camera.sample(timeOffset), timeOffset);
   tl.fromTo(clock, { time: 0 }, { time: duration, duration, ease: "none", immediateRender: false }, startTime);
+}
+
+// ============================================================================
+// Reusable GSAP Element Choreography Primitives (Seek-Safe & Deterministic)
+// ============================================================================
+
+function resolveElements(target) {
+  if (!target) return [];
+  if (typeof target === "string" && typeof document !== "undefined") {
+    return Array.from(document.querySelectorAll(target));
+  }
+  if (Array.isArray(target) || (typeof target.length === "number" && !target.nodeType)) {
+    return Array.from(target).filter(Boolean);
+  }
+  return [target];
+}
+
+/**
+ * Masked clip-path + baseline slide reveal (words/lines emerging from a sharp edge).
+ * Zero generic opacity fades; seeks cleanly forward and backward.
+ */
+export function maskReveal(tl, el, {
+  at = 0,
+  duration = 0.42,
+  direction = "up",
+  distance = 40,
+  stagger = 0.06,
+  ease = "ae.maskSlide",
+  startVisible = false,
+} = {}) {
+  const els = resolveElements(el);
+  if (!els.length) return;
+
+  const clipMap = {
+    up: { from: "inset(100% 0% 0% 0%)", x: 0, y: distance },
+    down: { from: "inset(0% 0% 100% 0%)", x: 0, y: -distance },
+    left: { from: "inset(0% 0% 0% 100%)", x: distance, y: 0 },
+    right: { from: "inset(0% 100% 0% 0%)", x: -distance, y: 0 },
+  };
+  const cfg = clipMap[direction] || clipMap.up;
+  const toClip = "inset(0% 0% 0% 0%)";
+
+  els.forEach((node, idx) => {
+    const t = at + idx * stagger;
+    const fromState = startVisible
+      ? { clipPath: "inset(35% 0% 0% 0%)", x: cfg.x * 0.25, y: cfg.y * 0.25 }
+      : { clipPath: cfg.from, x: cfg.x, y: cfg.y };
+    if (t > 0) {
+      tl.set(node, fromState, 0);
+    }
+    tl.fromTo(
+      node,
+      fromState,
+      { clipPath: toClip, x: 0, y: 0, duration, ease, immediateRender: t === 0 },
+      t
+    );
+  });
+}
+
+/**
+ * Snap a 1px crisp vector bounding box + 4 corner L-brackets onto `targetEl`
+ * with damped overshoot and an optional micro-tick label.
+ */
+export function boundingBoxLock(tl, targetEl, {
+  at = 0,
+  duration = 0.38,
+  color = "#C89D4C",
+  label = "LOCK // 01",
+  padding = 12,
+  bracketSize = 16,
+  startScale = 1.16,
+  ease = "ae.tactileSettle",
+} = {}) {
+  const els = resolveElements(targetEl);
+  if (!els.length) return [];
+  const created = [];
+
+  els.forEach((target, idx) => {
+    const doc = target.ownerDocument;
+    const view = doc.defaultView;
+    if (view && view.getComputedStyle(target).position === "static") {
+      target.style.position = "relative";
+    }
+
+    let frame = target.querySelector(":scope > .ae-bbox-lock");
+    if (!frame) {
+      frame = doc.createElement("div");
+      frame.className = "ae-bbox-lock";
+      frame.setAttribute("aria-hidden", "true");
+      Object.assign(frame.style, {
+        position: "absolute",
+        inset: `${-padding}px`,
+        pointerEvents: "none",
+        border: `1px solid ${color}`,
+        transformOrigin: "center center",
+        zIndex: "6",
+      });
+
+      const corners = [
+        { top: "-2px", left: "-2px", borderTop: `3px solid ${color}`, borderLeft: `3px solid ${color}` },
+        { top: "-2px", right: "-2px", borderTop: `3px solid ${color}`, borderRight: `3px solid ${color}` },
+        { bottom: "-2px", left: "-2px", borderBottom: `3px solid ${color}`, borderLeft: `3px solid ${color}` },
+        { bottom: "-2px", right: "-2px", borderBottom: `3px solid ${color}`, borderRight: `3px solid ${color}` },
+      ];
+      for (const cs of corners) {
+        const c = doc.createElement("span");
+        Object.assign(c.style, {
+          position: "absolute",
+          width: `${bracketSize}px`,
+          height: `${bracketSize}px`,
+          ...cs,
+        });
+        frame.appendChild(c);
+      }
+
+      if (label) {
+        const tag = doc.createElement("span");
+        tag.className = "ae-bbox-label";
+        tag.textContent = label;
+        Object.assign(tag.style, {
+          position: "absolute",
+          top: "-22px",
+          left: "0",
+          padding: "2px 8px",
+          background: color,
+          color: "#0B0B0C",
+          fontFamily: "'Consolas', 'Courier New', monospace",
+          fontSize: "24px",
+          fontWeight: "700",
+          letterSpacing: "0.08em",
+          lineHeight: "1.2",
+          whiteSpace: "nowrap",
+        });
+        frame.appendChild(tag);
+      }
+      target.appendChild(frame);
+    }
+
+    const t = at + idx * 0.05;
+    const fromState = { scale: startScale, opacity: 0 };
+    if (t > 0) tl.set(frame, fromState, 0);
+    tl.fromTo(
+      frame,
+      fromState,
+      { scale: 1, opacity: 1, duration, ease, immediateRender: t === 0 },
+      t
+    );
+    created.push(frame);
+  });
+
+  return created;
+}
+
+/**
+ * Crimson (#D93829) or brass (#C89D4C) highlighter / redaction bar wiping across evidence text.
+ */
+export function highlightSwipe(tl, el, {
+  at = 0,
+  duration = 0.34,
+  color = "#D93829",
+  mode = "highlight",
+  skewDeg = -2,
+  ease = "expo.out",
+} = {}) {
+  const els = resolveElements(el);
+  if (!els.length) return [];
+  const bars = [];
+
+  els.forEach((target, idx) => {
+    const doc = target.ownerDocument;
+    const view = doc.defaultView;
+    if (view && view.getComputedStyle(target).position === "static") {
+      target.style.position = "relative";
+    }
+    target.style.isolation = "isolate";
+
+    const bar = doc.createElement("span");
+    bar.className = "ae-highlight-swipe";
+    bar.setAttribute("aria-hidden", "true");
+    const isRedact = mode === "redact";
+    Object.assign(bar.style, {
+      position: "absolute",
+      inset: isRedact ? "0.04em -0.06em" : "0.14em -0.10em 0.06em",
+      zIndex: isRedact ? "2" : "-1",
+      pointerEvents: "none",
+      backgroundColor: color,
+      transformOrigin: "left center",
+    });
+    target.prepend(bar);
+
+    const t = at + idx * 0.06;
+    const fromState = { scaleX: 0, skewX: skewDeg };
+    if (t > 0) tl.set(bar, fromState, 0);
+    tl.fromTo(
+      bar,
+      fromState,
+      { scaleX: 1, skewX: skewDeg, duration, ease, immediateRender: t === 0 },
+      t
+    );
+    bars.push(bar);
+  });
+
+  return bars;
+}
+
+/**
+ * Continuous container/frame match-cut morph from Beat A (`fromEl`) to Beat B (`toEl`).
+ * Guarantees zero black breath gaps and enforces clean visibility at every seek time.
+ */
+export function matchCutMorph(tl, fromEl, toEl, {
+  at = 0,
+  duration = 0.44,
+  direction = "up",
+  ease = "ae.whip",
+  shiftPx = 96,
+} = {}) {
+  if (!fromEl || !toEl) return;
+
+  const axis = direction === "left" || direction === "right" ? "x" : "y";
+  const sign = direction === "down" || direction === "right" ? -1 : 1;
+
+  const outTo = {
+    clipPath: axis === "y"
+      ? (sign > 0 ? "inset(0% 0% 100% 0%)" : "inset(100% 0% 0% 0%)")
+      : (sign > 0 ? "inset(0% 100% 0% 0%)" : "inset(0% 0% 0% 100%)"),
+    scale: 0.96,
+    [axis]: -sign * shiftPx,
+    duration,
+    ease,
+    immediateRender: false,
+  };
+
+  const inFrom = {
+    visibility: "visible",
+    opacity: 1,
+    clipPath: axis === "y"
+      ? (sign > 0 ? "inset(100% 0% 0% 0%)" : "inset(0% 0% 100% 0%)")
+      : (sign > 0 ? "inset(0% 0% 0% 100%)" : "inset(0% 100% 0% 0%)"),
+    scale: 1.04,
+    [axis]: sign * shiftPx,
+  };
+
+  // Pre-state at t=0: fromEl visible (if first beat), toEl hidden until morph starts
+  tl.set(toEl, { visibility: "hidden", opacity: 0, clipPath: inFrom.clipPath }, 0);
+  tl.fromTo(
+    fromEl,
+    { clipPath: "inset(0% 0% 0% 0%)", scale: 1, [axis]: 0 },
+    outTo,
+    at
+  );
+  tl.set(fromEl, { visibility: "hidden" }, at + duration);
+  tl.fromTo(
+    toEl,
+    inFrom,
+    {
+      visibility: "visible",
+      opacity: 1,
+      clipPath: "inset(0% 0% 0% 0%)",
+      scale: 1,
+      [axis]: 0,
+      duration,
+      ease,
+      immediateRender: false,
+    },
+    at
+  );
+}
+
+/**
+ * Heavy stamp / number slam coupled with a 2-frame camera micro-recoil and
+ * optional chromatic aberration spike (`chromaTarget` uniform `{ value }`).
+ */
+export function impactSlam(tl, el, camera, {
+  at = 0,
+  duration = 0.24,
+  startScale = 1.65,
+  angle = -5,
+  endAngle = -2.5,
+  recoilPx = 10,
+  chromaPeak = 0.009,
+  chromaTarget = null,
+  ease = "ae.heavySlam",
+} = {}) {
+  const els = resolveElements(el);
+  if (!els.length) return;
+
+  els.forEach((node) => {
+    const fromState = { scale: startScale, opacity: 0, rotation: angle, y: -24 };
+    if (at > 0) tl.set(node, fromState, 0);
+    tl.fromTo(
+      node,
+      fromState,
+      { scale: 1, opacity: 1, rotation: endAngle, y: 0, duration, ease, immediateRender: at === 0 },
+      at
+    );
+  });
+
+  // Recoil hits at impact apex (~halfway through the slam)
+  const hitAt = at + duration * 0.45;
+  if (camera && camera.nodeType) {
+    tl.fromTo(
+      camera,
+      { y: recoilPx, rotation: -0.35 },
+      { y: 0, rotation: 0, duration: 0.20, ease: "ae.tactileSettle", immediateRender: false },
+      hitAt
+    );
+  }
+  if (chromaTarget && "value" in chromaTarget) {
+    tl.fromTo(
+      chromaTarget,
+      { value: chromaPeak },
+      { value: 0, duration: 0.22, ease: "expo.out", immediateRender: false },
+      hitAt
+    );
+  }
+}
+
+/**
+ * Deterministic glyph scramble-to-resolve using an LCG PRNG (zero Math.random).
+ */
+export function scrambleResolve(tl, el, finalText, {
+  at = 0,
+  duration = 0.55,
+  charset = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%",
+  seed = 1337,
+  ease = "none",
+} = {}) {
+  const target = resolveElements(el)[0];
+  if (!target) return;
+  const chars = String(finalText);
+  const proxy = { p: 0 };
+  let progress = 0;
+
+  function render() {
+    const lockedCount = Math.floor(progress * chars.length);
+    const step = Math.floor(progress * 24);
+    let out = "";
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      if (ch === " " || ch === "\n" || i < lockedCount) {
+        out += ch;
+      } else {
+        const h = (Math.imul(seed + i * 7919 + step * 104729, 1664525) + 1013904223) >>> 0;
+        out += charset[h % charset.length];
+      }
+    }
+    if (target.textContent !== out) target.textContent = out;
+  }
+
+  Object.defineProperty(proxy, "p", {
+    get: () => progress,
+    set(v) {
+      progress = clamp(v);
+      render();
+    },
+  });
+
+  if (at > 0) tl.set(proxy, { p: 0 }, 0);
+  tl.fromTo(proxy, { p: 0 }, { p: 1, duration, ease, immediateRender: at === 0 }, at);
+}
+
+/**
+ * Self-drawing SVG path/line animation using strokeDasharray & strokeDashoffset.
+ */
+export function svgStrokeDraw(tl, pathEl, {
+  at = 0,
+  duration = 0.45,
+  ease = "ae.expoSnap",
+  stagger = 0.08,
+} = {}) {
+  const els = resolveElements(pathEl);
+  els.forEach((node, idx) => {
+    const length = typeof node.getTotalLength === "function" ? node.getTotalLength() : 400;
+    node.style.strokeDasharray = `${length}`;
+    const t = at + idx * stagger;
+    if (t > 0) tl.set(node, { strokeDashoffset: length }, 0);
+    tl.fromTo(
+      node,
+      { strokeDashoffset: length },
+      { strokeDashoffset: 0, duration, ease, immediateRender: t === 0 },
+      t
+    );
+  });
 }

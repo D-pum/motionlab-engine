@@ -45,9 +45,10 @@ def scan_determinism(production_dir: Path) -> list[dict[str, Any]]:
 
     violations: list[dict[str, Any]] = []
     for path in files:
-        if path.name.endswith(".glb.js"):
-            continue
         rel = path.relative_to(prod).as_posix()
+        # Pinned third-party renderer internals are distinct from authored timeline code.
+        if path.name.endswith(".glb.js") or rel.startswith("core/vendor/three/"):
+            continue
         try:
             raw = path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
@@ -78,7 +79,7 @@ def run_hyperframes_check(production_dir: Path) -> dict[str, Any]:
         cfg = json.loads(HW_CONFIG_PATH.read_text(encoding="utf-8"))
         cli_str = cfg.get("hyperframes", {}).get("cli_path")
         if cli_str:
-            hf_cli = Path(cli_str)
+            hf_cli = REPO_ROOT / Path(cli_str)
     if not hf_cli.is_file():
         return {"returncode": 1, "passed": False, "error": f"HyperFrames CLI not found at {hf_cli}"}
 

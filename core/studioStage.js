@@ -1,10 +1,10 @@
-import * as THREE from "https://esm.sh/three@0.172.0";
-import { RoomEnvironment } from "https://esm.sh/three@0.172.0/examples/jsm/environments/RoomEnvironment.js";
-import { EffectComposer } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { ShaderPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/ShaderPass.js";
-import { OutputPass } from "https://esm.sh/three@0.172.0/examples/jsm/postprocessing/OutputPass.js";
+import * as THREE from "./vendor/three/build/three.module.js";
+import { RoomEnvironment } from "./vendor/three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "./vendor/three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "./vendor/three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "./vendor/three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "./vendor/three/examples/jsm/postprocessing/ShaderPass.js";
+import { OutputPass } from "./vendor/three/examples/jsm/postprocessing/OutputPass.js";
 
 function createMicroGrainTexture(size = 128) {
   const canvas = document.createElement("canvas");
@@ -170,23 +170,106 @@ export function enforceOpaqueMaterials(root) {
   return fixed;
 }
 
+// A stage owns the GPU resources allocated by both setup functions for its renderer.
+const stages = new Map();
+
+function getStage(scene, renderer, options) {
+  let stage = stages.get(renderer);
+  if (!stage) {
+    const cleanup = () => disposeStage(renderer);
+    stage = { scenes: new Set(), lighting: [], composers: [], pixelRatio: 1, cleanup };
+    stages.set(renderer, stage);
+    window.addEventListener("pagehide", cleanup);
+    window.addEventListener("beforeunload", cleanup);
+  }
+  stage.scenes.add(scene);
+  stage.pixelRatio = options.pixelRatio ?? stage.pixelRatio;
+  renderer.setPixelRatio(stage.pixelRatio);
+  return stage;
+}
+
+/** Release a stage once, including its scene and the resources held by post-processing. */
+export function disposeStage(renderer) {
+  const stage = stages.get(renderer);
+  if (!stage) return;
+  stages.delete(renderer);
+  window.removeEventListener("pagehide", stage.cleanup);
+  window.removeEventListener("beforeunload", stage.cleanup);
+
+  const resources = new Set();
+  const sharedMaterials = new Set(Object.values(MATERIALS));
+  const generatedEnvironments = new Set(stage.lighting.map(({ envTarget }) => envTarget.texture));
+  for (const scene of stage.scenes) {
+    if (scene.background?.isTexture) resources.add(scene.background);
+    if (scene.environment?.isTexture && !generatedEnvironments.has(scene.environment)) resources.add(scene.environment);
+    scene.environment = null;
+    scene.traverse(obj => {
+      if (obj.geometry) resources.add(obj.geometry);
+      if (obj.shadow) resources.add(obj.shadow);
+      if (obj.skeleton) resources.add(obj.skeleton);
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) {
+        if (!material || (stages.size && sharedMaterials.has(material))) continue;
+        resources.add(material);
+        for (const value of Object.values(material)) {
+          if (value?.isTexture && value !== MICRO_GRAIN) resources.add(value);
+        }
+        for (const uniform of Object.values(material.uniforms ?? {})) {
+          if (uniform.value?.isTexture && uniform.value !== MICRO_GRAIN) resources.add(uniform.value);
+        }
+      }
+    });
+  }
+  for (const { composer } of stage.composers) {
+    for (const pass of composer.passes) {
+      pass.dispose();
+      // r187 leaves the bloom high-pass shader out of UnrealBloomPass.dispose().
+      if (pass instanceof UnrealBloomPass) pass.materialHighPassFilter.dispose();
+    }
+    composer.dispose();
+  }
+  for (const { pmrem, envTarget } of stage.lighting) {
+    envTarget.dispose();
+    pmrem.dispose();
+  }
+  if (stages.size === 0) {
+    for (const material of sharedMaterials) resources.add(material);
+    resources.add(MICRO_GRAIN);
+  }
+  for (const resource of resources) resource.dispose();
+  renderer.dispose();
+  renderer.forceContextLoss();
+}
+
 /**
  * Configure ACES Filmic tone mapping, RoomEnvironment IBL, FogExp2, and motivated 3-point studio lighting.
  */
 export function setupStudioLighting(scene, renderer, options = {}) {
+  const stage = getStage(scene, renderer, options);
   const bgHex = options.bgColor ?? 0x090c12;
   const shadowMapSize = options.shadowMapSize ?? 2048;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = options.exposure ?? 1.15;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   scene.background = new THREE.Color(bgHex);
   scene.fog = new THREE.FogExp2(bgHex, options.fogDensity ?? 0.048);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const room = new RoomEnvironment();
+  let envTarget;
+  try {
+    envTarget = pmrem.fromScene(room, 0.04);
+  } catch (error) {
+    pmrem.dispose();
+    throw error;
+  } finally {
+    room.dispose();
+  }
+  stage.lighting.push({ pmrem, envTarget });
+  const envTex = envTarget.texture;
   scene.environment = envTex;
   if ("environmentIntensity" in scene) {
     scene.environmentIntensity = options.envIntensity ?? 0.42;
@@ -216,7 +299,7 @@ export function setupStudioLighting(scene, renderer, options = {}) {
   const fillLight = new THREE.HemisphereLight(0xc8d8ec, 0x0a0d14, options.fillIntensity ?? 0.22);
   scene.add(fillLight);
 
-  return { keyLight, rimLight, fillLight, pmrem, envTex };
+  return { keyLight, rimLight, fillLight, pmrem, envTex, envTarget, dispose: stage.cleanup };
 }
 
 const VignetteGrainShader = {
@@ -271,6 +354,7 @@ const VignetteGrainShader = {
  * OutputPass (ACES + sRGB), and combined Vignette + 12 Hz deterministic Film Grain pass.
  */
 export function setupPostPass(renderer, scene, camera, options = {}) {
+  const stage = getStage(scene, renderer, options);
   const size = renderer.getSize(new THREE.Vector2());
   const dpr = renderer.getPixelRatio();
   const width = Math.max(1, Math.floor(size.x * dpr));
@@ -282,6 +366,8 @@ export function setupPostPass(renderer, scene, camera, options = {}) {
   });
 
   const composer = new EffectComposer(renderer, renderTarget);
+  stage.composers.push({ composer });
+  composer.setSize(size.x, size.y);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
@@ -313,8 +399,7 @@ export function setupPostPass(renderer, scene, camera, options = {}) {
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
-    if (bloomPass) bloomPass.resolution.set(w, h);
   }
 
-  return { composer, renderPass, bloomPass, outputPass, vignetteGrainPass, render, resize };
+  return { composer, renderPass, bloomPass, outputPass, vignetteGrainPass, render, resize, dispose: stage.cleanup };
 }

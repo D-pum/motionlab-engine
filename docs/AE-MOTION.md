@@ -1,6 +1,6 @@
 # AE-style motion and camera
 
-Use `core/aeMotion.js` in new HyperFrames compositions. MCP initialization and the engine router copy it into the episode. The router preserves an existing episode-local copy. Existing production timelines keep their authored motion until migrated.
+Use `core/aeMotion.js` in new HyperFrames compositions. MCP `init_episode` copies shared `core/` modules into the episode and localizes GSAP (`./assets/gsap.min.js`); `tools/engine_router.py` provisions shared `core/` modules for CLI-created episodes (preserving existing episode-local copies) without localizing GSAP. Existing production timelines keep their authored motion until migrated.
 
 ## Motion curves and emphasis
 

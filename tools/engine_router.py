@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
 from typing import Any
+
+try:
+    from .hyperframes_runtime import hyperframes_cli, provision_core as provision_core_modules
+except ImportError:  # Direct script invocation
+    from hyperframes_runtime import hyperframes_cli, provision_core as provision_core_modules
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE_DIR = REPO_ROOT / "core"
@@ -21,11 +27,45 @@ def load_hw_config() -> dict[str, Any]:
     return {}
 
 
-def infer_tier(shot: dict[str, Any]) -> str:
+def declared_renderer(shot: dict[str, Any]) -> str:
+    refinement = shot.get("visual_refinement")
+    refined_renderer = refinement.get("renderer") if isinstance(refinement, dict) else None
+    return str(shot.get("engine") or shot.get("renderer") or refined_renderer or "").strip().lower()
+
+
+def composition_renderer(production_dir: Path, shot: dict[str, Any]) -> str:
+    """Recognize an existing live Three.js composition by its spatial-audit contract."""
+    source = shot.get("composition")
+    if not isinstance(source, str) or not source.endswith(".html"):
+        sid = str(shot.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+            return ""
+        source = f"compositions/{sid}.html"
+    scene = (production_dir / source).resolve()
+    if not scene.is_relative_to(production_dir) or not scene.is_file():
+        return ""
+    html = scene.read_text(encoding="utf-8-sig")
+    audit_marker = re.compile(r"\b(?:MOTIONLAB_3D_AUDIT|VIZ3D_AUDIT)\b")
+    if audit_marker.search(html):
+        return "three"
+    for script_src in re.findall(r"""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", html, re.IGNORECASE):
+        if "://" in script_src or script_src.startswith("//"):
+            continue
+        script = (scene.parent / script_src).resolve()
+        if (not script.is_relative_to(production_dir) or not script.is_file()
+                or script.suffix not in (".js", ".mjs") or script.name.endswith((".glb.js", ".min.js"))
+                or script.stat().st_size > 1_000_000):
+            continue
+        if audit_marker.search(script.read_text(encoding="utf-8-sig")):
+            return "three"
+    return ""
+
+
+def infer_tier(shot: dict[str, Any], *, discovered_renderer: str = "") -> str:
     explicit = str(shot.get("tier") or "").strip().lower()
     if explicit in VALID_TIERS:
         return explicit
-    engine = str(shot.get("engine") or shot.get("renderer") or "").strip().lower()
+    engine = declared_renderer(shot) or discovered_renderer
     if any(k in engine for k in ("eevee", "blender", "cycles")):
         return "tier2b"
     if any(k in engine for k in ("three", "webgl", "studio3d", "glb", "tier2a")):
@@ -58,9 +98,13 @@ def validate_and_route(
     tier_counts = {"tier1": 0, "tier2a": 0, "tier2b": 0}
     for idx, shot in enumerate(shots):
         sid = shot.get("id") or f"S{idx + 1:02d}"
-        tier = infer_tier(shot)
+        engine_str = declared_renderer(shot)
+        explicit_tier = str(shot.get("tier") or "").strip().lower()
+        discovered = "" if engine_str or explicit_tier in VALID_TIERS else composition_renderer(prod, shot)
+        tier = infer_tier(shot, discovered_renderer=discovered)
         tier_counts[tier] += 1
-        engine_str = str(shot.get("engine") or shot.get("renderer") or "").lower()
+        if discovered:
+            warnings.append(f"{sid}: Three.js inferred from the composition audit contract. Declare tier2a in the plan.")
         dur_s = shot.get("duration_s")
         if dur_s is None and "start_s" in shot and "end_s" in shot:
             dur_s = float(shot["end_s"]) - float(shot["start_s"])
@@ -82,26 +126,16 @@ def validate_and_route(
 
     provisioned_files: list[str] = []
     if provision_core:
-        # The AE camera is additive; preserve any episode-local version.
-        src = CORE_DIR / "aeMotion.js"
-        dst = prod / "core" / src.name
-        if src.is_file() and not dst.exists():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            provisioned_files.append(str(dst))
-    if provision_core and tier_counts["tier2a"] > 0:
-        dest_core = prod / "core"
-        dest_core.mkdir(parents=True, exist_ok=True)
-        for fname in ("cameraRig.js", "studioStage.js", "hwConfig.json"):
-            src = CORE_DIR / fname
-            if src.is_file():
-                dst = dest_core / fname
-                shutil.copy2(src, dst)
+        provisioned_files = provision_core_modules(prod)
+        if tier_counts["tier2a"] > 0 and HW_CONFIG_PATH.is_file():
+            dst = prod / "core" / "hwConfig.json"
+            if not dst.exists():
+                shutil.copy2(HW_CONFIG_PATH, dst)
                 provisioned_files.append(str(dst))
 
     chromium_cfg = hw.get("chromium", {})
     encoder_cfg = hw.get("encoder", {})
-    hf_cli = hw.get("hyperframes", {}).get("cli_path") or (REPO_ROOT / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs")
+    hf_cli = hyperframes_cli(hw)
     render_flags = ["render", "--quality", "delivery"]
     if encoder_cfg.get("hyperframes_gpu", False):
         render_flags.append("--gpu")

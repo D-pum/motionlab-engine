@@ -1,0 +1,102 @@
+<template>
+  <style>
+    #root {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090c12;
+    }
+    #stage-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+  <div id="root" data-composition-id="s01_scene">
+    <canvas id="stage-canvas" class="clip" data-start="0" data-duration="__DURATION__"></canvas>
+  </div>
+  <script type="module">
+    import * as THREE from "./core/vendor/three/build/three.module.js";
+    import { MATERIALS, createBeveledBlock, setupStudioLighting, enforceOpaqueMaterials } from "./core/studioStage.js";
+
+    const COMP_ID = "s01_scene";
+    const hostClip = document.querySelector('[data-composition-src][data-composition-id="s01_scene"]') || document.getElementById("s01_scene");
+    const compRoot = hostClip?.querySelector("[data-hf-inner-root], [data-hf-authored-id]") || document.querySelector('[data-composition-id="s01_scene"]');
+    const mainRoot = document.querySelector('[data-composition-id="main"]');
+    const isHosted = Boolean(mainRoot && hostClip);
+
+    const WIDTH = isHosted ? (Number(hostClip?.dataset.width || mainRoot?.dataset.width) || __WIDTH__) : (window.innerWidth || __WIDTH__);
+    const HEIGHT = isHosted ? (Number(hostClip?.dataset.height || mainRoot?.dataset.height) || __HEIGHT__) : (window.innerHeight || __HEIGHT__);
+    const SCENE_START = isHosted ? (Number(hostClip?.dataset.start ?? 0) || 0) : 0;
+    const SCENE_DUR = Number(hostClip?.dataset.duration ?? compRoot?.dataset.duration ?? mainRoot?.dataset.duration ?? __DURATION__) || __DURATION__;
+
+    const canvas = compRoot?.querySelector("#stage-canvas") || document.getElementById("stage-canvas");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(WIDTH, HEIGHT, false);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, WIDTH / HEIGHT, 0.1, 100);
+    const lookAtTarget = new THREE.Vector3(0, 0.45, 0);
+    camera.position.set(0, 1.25, 4.2);
+    camera.lookAt(lookAtTarget);
+
+    setupStudioLighting(scene, renderer, { bgColor: 0x090c12 });
+
+    // Neutral spatial placeholder block wired to studioStage lighting (replace with authored scene geometry).
+    const subject = new THREE.Mesh(createBeveledBlock(0.9, 0.9, 0.9, 0.05, 3), MATERIALS.warmIvory);
+    subject.position.set(0, 0.45, 0);
+    subject.castShadow = true;
+    subject.receiveShadow = true;
+    scene.add(subject);
+    enforceOpaqueMaterials(scene);
+
+    window.MOTIONLAB_3D_AUDIT = {
+      THREE,
+      canvas,
+      camera,
+      ready: false,
+      assets: { subject },
+      getLookAt: () => lookAtTarget.clone(),
+    };
+
+    function renderAt(localTime) {
+      const clamped = Math.max(0, Math.min(SCENE_DUR, Number(localTime) || 0));
+      const p = SCENE_DUR > 0 ? clamped / SCENE_DUR : 0;
+      subject.rotation.y = p * Math.PI * 0.5;
+      camera.position.set(0.35 * Math.sin(p * Math.PI * 0.5), 1.25, 4.2 - 0.15 * p);
+      camera.lookAt(lookAtTarget);
+      renderer.render(scene, camera);
+    }
+
+    const ready = Promise.resolve().then(() => {
+      window.MOTIONLAB_3D_AUDIT.ready = true;
+      renderAt(0);
+    });
+    window.__hf = window.__hf || {};
+    window.__hf.buildReady = window.__hf.buildReady || {};
+    window.__hf.buildReady[COMP_ID] = ready;
+
+    window.addEventListener("hf-seek", (e) => {
+      const localT = isHosted ? (e.detail.time - SCENE_START) : e.detail.time;
+      if (localT < -0.05 || localT > SCENE_DUR + 0.05) return;
+      e.detail.waitUntil(ready.then(() => renderAt(localT)));
+    });
+
+    if (window.gsap) {
+      let currentT = 0;
+      const clock = {
+        get t() { return currentT; },
+        set t(v) {
+          currentT = v;
+          renderAt(v);
+        },
+      };
+      const tl = window.gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: SCENE_DUR, duration: SCENE_DUR, ease: "none", immediateRender: false }, 0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines[COMP_ID] = tl;
+    }
+  </script>
+</template>

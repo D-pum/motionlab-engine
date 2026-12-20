@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -481,10 +482,17 @@ def main() -> None:
     group.add_argument("--blender-script", type=Path, help="Blender Eevee scene script to preflight")
     parser.add_argument("--duration", type=float, default=5.0, help="Beat duration in seconds (default 5.0)")
     parser.add_argument("--times", type=str, help="Comma-separated 3 timestamps (start,pivot,climax)")
-    parser.add_argument("--out-dir", type=Path, default=REPO_ROOT / "tools" / "temp" / "preflight")
+    parser.add_argument("--out-dir", type=Path, help="Output directory; defaults to a unique review folder")
     parser.add_argument("--software", action="store_true", help="Force software WebGL for HTML preflight")
     parser.add_argument("--json-out", type=Path, help="Optional JSON report path")
     args = parser.parse_args()
+    if args.out_dir is None:
+        parent = REPO_ROOT / "tools" / "temp" / "preflight"
+        parent.mkdir(parents=True, exist_ok=True)
+        target = args.html or args.blender_script
+        args.out_dir = Path(tempfile.mkdtemp(prefix=f"{target.stem}-", dir=parent))
+    if args.json_out is None:
+        args.json_out = args.out_dir / "preflight.json"
 
     if args.times:
         times = [float(x.strip()) for x in args.times.split(",")]

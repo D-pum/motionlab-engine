@@ -242,7 +242,8 @@ def _probe_hyperframes() -> dict[str, Any]:
         return {"cli_path": None, "version": None}
     rc, out, _ = _run(["node", str(HYPERFRAMES_CLI), "--version"], timeout=8.0)
     return {
-        "cli_path": str(HYPERFRAMES_CLI),
+        "cli_path": HYPERFRAMES_CLI.relative_to(REPO_ROOT).as_posix(),
+        "render_timeout_s": 600,
         "version": out.strip() if rc == 0 and out else "unknown",
     }
 
@@ -351,9 +352,7 @@ def build_hw_config() -> dict[str, Any]:
         "encoder": {
             "video_codec": selected_codec,
             "ffmpeg_video_args": ffmpeg_args,
-            # HyperFrames v0.10.42 --gpu (NVENC) ignores --keyframe-interval 2; use --browser-gpu + libx264 for 2s-GOP masters,
-            # while Blender/FFmpeg encodes directly use h264_nvenc with -g 60.
-            "hyperframes_gpu": False if selected_codec == "h264_nvenc" else hf_gpu,
+            "hyperframes_gpu": hf_gpu,
             "keyframe_interval_s": 2,
             "audio_codec": "aac",
             "audio_sample_rate": 48000,

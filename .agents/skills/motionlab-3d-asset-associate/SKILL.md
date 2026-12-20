@@ -5,23 +5,16 @@ description: Author animation-ready custom GLBs and fast EEVEE GPU Blender hero 
 
 # 3D Asset Associate
 
-Read the assigned shot and asset entries in `production-plan.json` and follow [AGENTS.md](../../../AGENTS.md). Reserve 3D for shots where physical mechanics, exploded teardowns, or spatial camera choreography genuinely carry the story. Reuse `tools/sand3d/.venv/Scripts/python.exe` ([Sand3D setup](../../../workflows/sand3d/README.md))—it already bundles `sand3d==1.6.3` and `bpy==5.2.4`.
+Read the shot/asset spec in `production-plan.json` and follow [AGENTS.md](../../../AGENTS.md) and [VISUAL-REFINEMENT.md](../../../docs/VISUAL-REFINEMENT.md). Reserve 3D for physical mechanics, exploded teardowns, or spatial choreography. Use `tools/sand3d/.venv/Scripts/python.exe` ([Sand3D setup](../../../workflows/sand3d/README.md)), which bundles `sand3d==1.6.3` and `bpy==5.2.4`.
 
-## Modeling Quality Workflow (Clean Geometry, PBR Textures & WebGL AA)
+## Modeling Quality & Material Workflow
 
-1. **Low-poly spatial blockout first:** Establish true metric proportions (`1 Three.js unit = 1 meter`, glTF Y-up), clearance gaps, and camera framing against target `min_bounds_m` / `max_bounds_m` before adding detail.
-2. **Refine into high-fidelity beveled parts:** Upgrade blockout primitives using `bpy` / `bmesh` (`bmesh.ops.bevel`, subdivision/smooth shading, panel seams, rubber gaskets, ladders, fasteners, articulated hinges on physical axes) so silhouettes catch specular highlights cleanly—never ship raw sharp-edged single cubes.
-3. **Textures & Materials:** Author calibrated PBR materials (`roughness`, `metallic`, surface grain/procedural roughness or baked image textures—note `import bpy` before `import bmesh` in headless Blender Python scripts).
-4. **Hardware-efficient crisp WebGL rendering:** Inside Three.js (`hf-seek`), enable `antialias: true`, tone mapping (`ACESFilmicToneMapping`), `PMREMGenerator` + `RoomEnvironment` image-based lighting, and tuned shadow-map bias (`2048×2048` directional light) so hero props look razor-sharp on consumer laptop GPUs without raytracing spikes.
+1. **Metric blockout first:** Establish true proportions (`1 Three.js unit = 1 meter`, glTF Y-up) and clearance against `min_bounds_m` / `max_bounds_m`.
+2. **Beveled refinement:** Upgrade blockout shapes via `bpy` / `bmesh` (`bmesh.ops.bevel`, smooth shading, seams, gaskets, fasteners, physical joint axes) so silhouettes catch highlights—no raw un-beveled cubes.
+3. **Materials & UV readiness:** Author calibrated PBR or stylized materials (put `import bpy` before `import bmesh` in headless scripts). UV requirements depend on assigned maps: verify `uv`–`uv3` / glTF `TEXCOORD_0`–`TEXCOORD_1` (`aoMap` defaults to `uv`) when assigning UV-dependent maps, inspect exported `.glb` channels and shared materials for baked maps, and keep intentionally untextured materials map-free while preserving the option for textured stylized models (see [Material readiness and UV audit](../../../docs/VISUAL-REFINEMENT.md#material-readiness-and-uv-audit)).
+4. **Refinement & verification:** Apply [VISUAL-REFINEMENT.md](../../../docs/VISUAL-REFINEMENT.md) from the shot's base frame and `visual_refinement` record (`core/studioStage.js` default lighting with Aloof Desk lightmap deferred; `core/visualRefinement.js`; `core/poissonPlacement.js` `samplePoissonXZ` for organic scatter only). Review `audit_3d_scene` `material_warnings` alongside `visual_preflight` `540×960` phone-size previews and full-resolution `hyperframes_snapshot` captures or decoded frames, benchmarking costly effects at matched render settings.
 
-## Choose the Right 3D Delivery Path
+## Delivery Paths
 
-1. **Live Interactive `.glb` in HyperFrames Three.js (Default — Fast GPU WebGL):**
-   - Keep editable Python and the `.glb` export together under `productions/<slug>/assets/<asset>/`.
-   - Build via `motionlab-engine` MCP `build_3d_asset(script_path=...)` (or `tools/sand3d/.venv/Scripts/python.exe`).
-   - Inside the HyperFrames Three.js `<canvas>` sub-composition (`hf-seek`), register the hero under its plan key in `window.MOTIONLAB_3D_AUDIT.assets` and verify exact `W × H × D` bounds, curvature, articulation, camera clearance, and ground contact via `motionlab-engine` MCP **`audit_3d_scene`** (or `.venv/Scripts/python.exe workflows/audits/audit_3d_scene.py`).
-2. **Fast Blender `BLENDER_EEVEE` Hero Clip (Only when pre-rendered Blender shading/compositing is needed):**
-   - Render `1080×1920`, `30 fps` clips via **`BLENDER_EEVEE`** GPU rasterization (see [blender-rtx-render.md](./references/blender-rtx-render.md)) and mount as `<video class="clip" muted ...>` inside HyperFrames.
-   - **Avoid Cycles `OPTIX` raytracing:** Per-frame raytracing is needlessly heavy (`~3–5 s/frame` GPU spikes); crisp beveled `.glb` models, PBR materials, `RoomEnvironment` / EEVEE lighting, and WebGL antialiasing deliver superior speed and control unless the user explicitly asks for Cycles.
-
-HyperFrames previews and `audit_3d_scene.py` serve over local HTTP so `.glb` assets load directly via `GLTFLoader`. Only use `embed_glb.py` if explicitly loading over `file://`.
+1. **Live Interactive `.glb` in HyperFrames Three.js (Default):** Keep Python source and `.glb` under `productions/<slug>/assets/<asset>/`, build via MCP `build_3d_asset` (or Sand3D Python), import pinned local Three.js (`core/vendor/three/`, `antialias: true`, `ACESFilmicToneMapping`, `core/studioStage.js`, `2048×2048` shadow map, zero CDN fetches), register `window.MOTIONLAB_3D_AUDIT.assets`, and pass MCP `audit_3d_scene`. HTTP serving loads `.glb` directly via `GLTFLoader`; use `embed_glb.py` only for `file://`.
+2. **Fast `BLENDER_EEVEE` Hero Clip (When Blender shading/volumes are needed):** Render `1080×1920`, `30 fps` clips via [blender-rtx-render.md](./references/blender-rtx-render.md) / `tools/blender_eevee.py` (fixed `--quality-stage`) and mount as `<video class="clip" muted ...>`. Avoid Cycles `OPTIX` unless explicitly requested.

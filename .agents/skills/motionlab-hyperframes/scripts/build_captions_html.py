@@ -10,9 +10,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from html import escape
 import json
 import re
+import shutil
 from pathlib import Path
 
 DISPLAY_MAP = {
@@ -40,12 +40,11 @@ DISPLAY_MAP = {
     "f-d-a": "FDA",
 }
 
+# Offline bundled HyperFrames font families (embedded in hyperframes runtime).
 PRESETS = {
-    "dossier-editorial": (
-        "IBM+Plex+Mono&family=Instrument+Serif:ital@0;1",
-        """
+    "dossier-editorial": """
     .cap-group {
-      font-family: "Instrument Serif", Georgia, serif;
+      font-family: "EB Garamond", Georgia, serif;
       font-weight: 400;
     }
     .cap-phrase {
@@ -58,12 +57,9 @@ PRESETS = {
     }
     .cap-numeric { font-family: "IBM Plex Mono", "Courier New", monospace; }
 """,
-    ),
-    "tactical-mono": (
-        "JetBrains+Mono:wght@700&family=Space+Grotesk:wght@700",
-        """
+    "tactical-mono": """
     .cap-group {
-      font-family: "Space Grotesk", Inter, sans-serif;
+      font-family: "Outfit", "Inter", sans-serif;
       font-weight: 700;
       text-transform: uppercase;
     }
@@ -73,13 +69,10 @@ PRESETS = {
     }
     .cap-numeric { font-family: "JetBrains Mono", "Courier New", monospace; }
 """,
-    ),
-    "swiss-clean": (
-        "Barlow+Condensed:wght@800",
-        """
+    "swiss-clean": """
     .cap-group {
-      font-family: "Barlow Condensed", Inter, sans-serif;
-      font-weight: 800;
+      font-family: "Oswald", "Inter", sans-serif;
+      font-weight: 700;
       text-transform: uppercase;
     }
     .cap-mask {
@@ -89,13 +82,10 @@ PRESETS = {
     }
     .cap-word { text-shadow: 0 3px 8px rgba(0, 0, 0, 0.48); }
 """,
-    ),
-    "kinetic-punch": (
-        "Archivo+Black",
-        """
+    "kinetic-punch": """
     .cap-group {
-      font-family: "Archivo Black", Inter, sans-serif;
-      font-weight: 900;
+      font-family: "Archivo Black", "Inter", sans-serif;
+      font-weight: 400;
       text-transform: uppercase;
     }
     .cap-word {
@@ -104,11 +94,62 @@ PRESETS = {
       text-shadow: 0 6px 14px rgba(0, 0, 0, 0.85);
     }
 """,
-    ),
 }
 
+FONT_FORMATS = {
+    ".woff2": "woff2",
+    ".woff": "woff",
+    ".ttf": "truetype",
+    ".otf": "opentype",
+}
+
+
+def _prepare_local_font(prod: Path, font_family: str | None, font_file: Path | None) -> str:
+    """Return CSS for explicit --font-family and/or local --font-file (@font-face)."""
+    blocks: list[str] = []
+    resolved_family = font_family.strip() if font_family and font_family.strip() else None
+
+    if font_file is not None:
+        src_path = font_file.resolve()
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Caption font file not found: {src_path}")
+        suffix = src_path.suffix.lower()
+        if suffix not in FONT_FORMATS:
+            raise ValueError(f"Unsupported local font extension {suffix}; expected one of {sorted(FONT_FORMATS)}")
+        try:
+            rel_path = src_path.relative_to(prod)
+        except ValueError:
+            fonts_dir = prod / "assets" / "fonts"
+            fonts_dir.mkdir(parents=True, exist_ok=True)
+            dest = fonts_dir / src_path.name
+            if not dest.exists():
+                shutil.copy2(src_path, dest)
+            rel_path = dest.relative_to(prod)
+        family = resolved_family or src_path.stem
+        resolved_family = family
+        family_lit = json.dumps(family)
+        url_lit = "./" + rel_path.as_posix().lstrip("./")
+        blocks.append(
+            f"""
+    @font-face {{
+      font-family: {family_lit};
+      src: url("{url_lit}") format("{FONT_FORMATS[suffix]}");
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }}"""
+        )
+
+    if resolved_family:
+        blocks.append(
+            f"""
+    .cap-group {{
+      font-family: {json.dumps(resolved_family)}, "Inter", sans-serif;
+    }}"""
+        )
+    return "\n".join(blocks)
+
 TEMPLATE = """<template>
-  <link rel="stylesheet" href="{font_url}" media="print" onload="this.media='all'">
   <style>
     #root {{
       position: absolute;
@@ -300,6 +341,8 @@ def main() -> None:
     parser.add_argument("--words-json", type=Path, help="Override path to words.json")
     parser.add_argument("--out", type=Path, help="Override output path (default: <prod>/compositions/captions.html)")
     parser.add_argument("--preset", choices=PRESETS, default="kinetic-punch", help="Caption typography and motion preset")
+    parser.add_argument("--font-family", help="Explicit CSS font family override for captions (bundled or local @font-face)")
+    parser.add_argument("--font-file", type=Path, help="Local .woff2/.woff/.ttf/.otf file to mount under assets/fonts/ via @font-face")
     parser.add_argument("--left", type=int, default=118)
     parser.add_argument("--right", type=int, default=210)
     parser.add_argument("--top", type=int, default=1180)
@@ -331,8 +374,8 @@ def main() -> None:
         )
         words = normalize_spoken_display(words, extra_map=extra_map)
     chunks = build_chunks(words)
-    font_families, preset_css = PRESETS[args.preset]
-    font_url = f"https://fonts.googleapis.com/css2?family={font_families}&display=swap"
+    font_override_css = _prepare_local_font(prod, args.font_family, args.font_file)
+    preset_css = PRESETS[args.preset] + font_override_css
 
     html = TEMPLATE.format(
         left=args.left,
@@ -345,7 +388,6 @@ def main() -> None:
         stroke_color=args.stroke_color,
         preset=args.preset,
         preset_css=preset_css,
-        font_url=escape(font_url, quote=True),
         chunks_json=json.dumps(chunks, ensure_ascii=False).replace("<", r"\u003c"),
     )
 

@@ -1,5 +1,10 @@
 node_modules/
 .venv/
+/.venv-chatterbox/
+/tmp/
+/assets/voices/*
+!/assets/voices/README.md
+/assets/music/
 __pycache__/
 *.pyc
 .env
@@ -10,9 +15,13 @@ episodes/
 deliverables/
 output/
 renders/
+exports/
 # Keep shared engine code. Local runtimes, models and derived files stay here.
 /tools/*
 !/tools/*.py
+!/tools/chatterbox/
+/tools/chatterbox/*
+!/tools/chatterbox/requirements.txt
 !/tools/kokoro/
 /tools/kokoro/*
 !/tools/kokoro/*.py
@@ -22,7 +31,9 @@ renders/
 .hyperframes/
 .hf-snap/
 *.glb.js
+*.blend1
 *_decode.log
+debug.log
 Motion Labs - Social Branding/
 The Aloof Pterodactyl - Branding/
 *.mp4

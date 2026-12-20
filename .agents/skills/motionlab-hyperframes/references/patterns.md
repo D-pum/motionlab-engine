@@ -8,7 +8,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1080, height=1920" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <script src="./assets/gsap.min.js"></script> <!-- Bundled locally by MCP init_episode (or localize_starter_gsap for CLI-created episodes; engine_router.py does not localize GSAP) -->
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body, #root {
@@ -97,9 +97,9 @@ Never call `.play()`, `.pause()`, or `.currentTime = ...` in JS—HyperFrames se
 HyperFrames inlines `<template>` sub-compositions into the main `index.html` DOM and dispatches `hf-seek` with **global** `e.detail.time`, whereas `audit_3d_scene.py` opens each sub-composition standalone without `window.gsap`. Follow these three rules so multi-scene 3D works cleanly in both:
 1. **Unique DOM/canvas IDs per scene** (e.g., `#stage3d-s03`, `#s03-root`, `#s05-root`) so two 3D scenes never collide on `document.getElementById(...)`.
 2. **Global-to-local time conversion:** Compute `const isHosted = Boolean(document.querySelector('[data-composition-id="main"]')); const localT = isHosted ? (e.detail.time - SCENE_START) : e.detail.time;` and ignore events outside `[0, SCENE_DUR]`.
-3. **Standalone `gsap` guard + shadow bias:** Guard `const tl = window.gsap ? window.gsap.timeline({ paused: true }) : null;` and update key text/clock DOM directly inside `renderAt(localT)`; set `light.shadow.bias = -0.001; light.shadow.normalBias = 0.02;` on shadow-casting spotlights.
+3. **Standalone `gsap` guard, active assets & shadow bias:** Guard `const tl = window.gsap ? window.gsap.timeline({ paused: true }) : null;` and update key text/clock DOM directly inside `renderAt(localT)`; set `light.shadow.bias = -0.001; light.shadow.normalBias = 0.02;` on shadow-casting spotlights. If assets, materials, or UV/index buffers change across `hf-seek`, return the active objects via `getAssets(t)` and mark mutated buffers with `.needsUpdate = true` so WebGL and `audit_3d_scene` observe them.
 
-Also register a guarded timeline (`if (window.gsap) { window.__timelines = window.__timelines || {}; window.__timelines["s03_3d"] = window.gsap.timeline({ paused: true }).to({}, { duration: SCENE_DUR }, 0); }`) inside `s03_3d` (or mark `data-no-timeline` on the host `<div>` in `index.html`) so HyperFrames workers never stall 45 s on `sub_timeline_readiness_timeout`:
+Also register a guarded timeline (`if (window.gsap) { window.__timelines = window.__timelines || {}; window.__timelines["s03_3d"] = window.gsap.timeline({ paused: true }).to({}, { duration: SCENE_DUR }, 0); }`) inside `s03_3d` (or mark `data-no-timeline` on the host `<div>` in `index.html`) so HyperFrames workers never stall 45 s on `sub_timeline_readiness_timeout` (use locally provisioned `./core/vendor/three/...` paths from the episode root, or `../core/` inside standalone modules under `compositions/`):
 
 ```html
 <template>
@@ -108,8 +108,8 @@ Also register a guarded timeline (`if (window.gsap) { window.__timelines = windo
     <canvas id="stage3d-s03" class="clip" data-start="0" data-duration="8"></canvas>
   </div>
   <script type="module">
-    import * as THREE from "https://esm.sh/three@0.172.0";
-    import { GLTFLoader } from "https://esm.sh/three@0.172.0/examples/jsm/loaders/GLTFLoader.js";
+    import * as THREE from "./core/vendor/three/build/three.module.js";
+    import { GLTFLoader } from "./core/vendor/three/examples/jsm/loaders/GLTFLoader.js";
 
     const SCENE_START = 12.0;
     const SCENE_DUR = 8.0;
@@ -173,6 +173,6 @@ Round sprite and parallax camera offsets to integer logical pixels; never apply 
 | Seek-back drift / stuck opacity | Replace every `gsap.from(...)` with `gsap.fromTo(...)` so start and end states are explicit. |
 | `nested_clip_never_visible` | Remember nested `.clip` `data-start` counts from the composition root `0`, not its parent, and shows only while the parent is visible. |
 | 45 s stall + blank scene render | Verify host `id`, scene `#root[data-composition-id]`, and `window.__timelines[key]` all share the exact same string ID. |
-| `font_family_without_font_face` | Use a bundled HyperFrames font (`Inter`, `IBM Plex Mono`, `EB Garamond`, `Archivo Black`, `Playfair Display`, `Space Mono`, `Oswald`, `DM Sans`, etc.) or add `@font-face` to `assets/fonts/`. |
+| `font_family_without_font_face` | Use a bundled HyperFrames font (`Inter`, `IBM Plex Mono`, `EB Garamond`, `Archivo Black`, `Playfair Display`, `Space Mono`, `Oswald`, `Outfit`, `JetBrains Mono`, etc.) or add `@font-face` via `assets/fonts/`. |
 | Layout overlap / safe-zone warnings on grid/grain/SVG | Add `data-layout-ignore` on decorative backgrounds/connectors, or `data-layout-allow-safe-zone data-layout-allow-caption-zone data-layout-allow-overflow` on `#cap-band`. |
 | Corrupted glyphs (``) or clipped titles | Write all HTML/JS/JSON in explicit UTF-8 and inspect `snapshot` PNGs + `master_sheet.jpg` at `1080×1920` phone scale after the final edit. |

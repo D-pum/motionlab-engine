@@ -9,7 +9,7 @@ Use this SOP to pitch high-retention Shorts topics and write **production-ready 
 - **Canvas & Delivery:** Vertical `1080×1920` (`30 fps`, H.264 + `48 kHz` stereo AAC), max `90 s` (sweet spot **`45–60 s`**, `125–175` spoken words). Landscape `1920×1080` only if explicitly requested.
 - **Multi-Platform Safe Zone:** All readable headlines, labels, stamps, and UI must stay inside `left >= 132px`, `right >= 265px`, `top >= 298px`, rendered text `>= 28px`, with the lower third clear of TikTok/Reels/Shorts buttons.
 - **Word-Level Captions Band:** Stickman word-highlighted captions occupy `top: 1180px`, `height: 170px` (`left: 118px`, `right: 210px`). Keep main action and labels clear of `y = 1170..1360px`.
-- **Voiceover Specs (Kokoro TTS):** Approved voices are **`am_michael`** (sharp US male insider), **`bm_george`** (crisp British documentary authority), and **`bf_isabella`** (sharp editorial female). Default speaking speed is **`1.10×`** (`1.08–1.15×` for natural cadence, with explicit **`[PAUSE 1.0s]`** breaths before pivots). Write clean numerals, dates, currencies, and acronyms (`₹75,000`, `May 11, 1998`, `36–48%`, `APR`, `RBI`) in scripts—`tools/kokoro/text_norm.py` expands them naturally for speech while keeping captions clean.
+- **Voiceover Specs (Chatterbox TTS):** Default is Chatterbox `base` (`exaggeration=0.65`, `cfg_weight=0.35`, `lead_s=0.20`, optional explicit **`[PAUSE 1.0s]`** breaths before pivots; `turbo` requires an approved 5–10 s `ref_wav`). Write clean numerals, dates, currencies, and acronyms (`₹75,000`, `May 11, 1998`, `36–48%`, `APR`, `RBI`) in scripts—`tools/text_norm.py` expands them naturally for speech while preserving captions and cue text.
 
 ---
 
@@ -51,7 +51,7 @@ Fuse **The Hook Book's precision curiosity framing** with **Cannae's continuous 
    - **Sensory Claustrophobia (`32–52 s`):** Use **plain physical verbs before technical jargon** (*bent backward, jammed together, choked, snapped shut, folded in half*)—never spoil the ending early or revert to corporate abstractions.
    - **Last-Line Cut Test & Proof Tail (`85–100%` Runtime):** Deliver the irreversible casualty/proof at `85–90%`, cut any redundant closing line if the picture finishes the proof more cleanly without words, and leave a **`1.5–2.0 s` ambient sound tail** (**never** switch into a `"Step 1 / Step 2 / Step 3"` homework checklist).
 3. **Preserve Action Thread Across Cuts (`core/cameraRig.js`):** Keep cuts inside one continuous 3D/spatial stage using `cameraRig.js` splines and cross-cut visual anchors rather than resetting between unrelated art styles.
-4. **Pacing & Dramatic Breaths:** Use natural calm delivery (`am_michael` / `bm_george` at `1.08–1.15×` speed) and explicitly mark **`[PAUSE 1.0s]`** before pivots and impacts so suspense narrows focus onto the central frame.
+4. **Pacing & Dramatic Breaths:** Use calm conversational delivery (Chatterbox Base default) and explicitly mark **`[PAUSE 1.0s]`** before pivots and impacts so suspense narrows focus onto the central frame.
 
 ---
 
@@ -84,7 +84,7 @@ Whenever the user locks a topic, output **only** this structured brief:
 - **Contradiction Hook (`0–3 s`):** Familiar object + normal expectation + concrete violating detail (in plain concrete words).
 - **Persistent Subject:** What physical object/force evolves continuously across every cut (`subject_state`).
 - **Final Proof & Last-Line Cut (`85–100%`):** Exact visual proof/consequence at climax plus silent ambient tail (`1.5–2.0 s`)—note if the picture finishes cleanly without a final VO line.
-- **Voice & Tone:** Sharp insider / calm documentary (`am_michael` / `bm_george` / `bf_isabella`; `1.08–1.15×` for tension, `1.25×` for snappy explainers).
+- **Voice & Tone:** Sharp analytical documentary delivery (Chatterbox Base default; note only if a user-approved `ref_wav` is supplied).
 
 ### Beat-by-Beat Director Plan (4 Beats · ~45–60 s)
 1. **Beat 1 (`0–9 s` · `<style-slug>`):** Environment, `subject_state`, camera move, `1.5 s` state shifts, sound foley.

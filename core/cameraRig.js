@@ -1,4 +1,7 @@
-import * as THREE from "https://esm.sh/three@0.172.0";
+import * as THREE from "./vendor/three/build/three.module.js";
+import { animatedLens, recoilEval, springEval } from "./cinemaPhysics.js";
+
+export { animatedLens, recoilEval, springEval };
 
 export const LENS_PRESETS = Object.freeze({
   wide: 42,
@@ -50,7 +53,11 @@ export function createCameraRig(camera, config = {}) {
   const recoilRollRad = config.recoilRollRad ?? 0.018;
 
   const baseFov = config.fov ?? LENS_PRESETS[config.lens] ?? LENS_PRESETS.standard;
-  const fovTrack = Array.isArray(config.fovTrack) ? config.fovTrack : null;
+  const fovTrack = Array.isArray(config.lensKeyframes)
+    ? config.lensKeyframes
+    : (Array.isArray(config.fovTrack) ? config.fovTrack : null);
+  const lensBreathAmp = config.lensBreathAmp ?? 0;
+  const lensBreathHz = config.lensBreathHz ?? 0.32;
 
   const positionCurve =
     config.positionCurve ??
@@ -78,21 +85,12 @@ export function createCameraRig(camera, config = {}) {
   function sampleFov(t) {
     if (typeof config.fovAt === "function") return config.fovAt(t);
     if (!fovTrack || fovTrack.length === 0) return baseFov;
-    if (t <= fovTrack[0].t) {
-      return fovTrack[0].fov ?? LENS_PRESETS[fovTrack[0].lens] ?? baseFov;
-    }
-    for (let i = 1; i < fovTrack.length; i++) {
-      const a = fovTrack[i - 1];
-      const b = fovTrack[i];
-      if (t <= b.t) {
-        const fa = a.fov ?? LENS_PRESETS[a.lens] ?? baseFov;
-        const fb = b.fov ?? LENS_PRESETS[b.lens] ?? baseFov;
-        const k = smoothstep(a.t, b.t, t);
-        return fa + (fb - fa) * k;
-      }
-    }
-    const last = fovTrack[fovTrack.length - 1];
-    return last.fov ?? LENS_PRESETS[last.lens] ?? baseFov;
+    const mapped = fovTrack.map((kf) => ({
+      t: kf.t,
+      fov: kf.fov ?? (kf.lens in LENS_PRESETS ? LENS_PRESETS[kf.lens] : undefined),
+      lens: typeof kf.lens === "number" ? kf.lens : undefined,
+    }));
+    return animatedLens(null, t, mapped, { breathAmp: lensBreathAmp, breathHz: lensBreathHz });
   }
 
   function samplePositionBase(t, outPos, outLook) {
@@ -150,21 +148,25 @@ export function createCameraRig(camera, config = {}) {
     const maxBankRad = (bankMaxDeg * Math.PI) / 180;
     const bankRoll = -Math.tanh(lateralVel / bankRefSpeed) * maxBankRad;
 
-    // Beat-synced impact recoil (damped spring impulse)
+    // Beat-synced impact recoil (analytical damped spring + uChroma spike)
     let recoilY = 0;
     let recoilRoll = 0;
+    let chroma = 0;
     for (let i = 0; i < impacts.length; i++) {
       const imp = impacts[i];
-      const dt = safeT - imp.t;
-      if (dt >= 0 && dt < 1.25) {
-        const s = imp.strength ?? 1.0;
-        const spring = Math.exp(-10 * dt) * Math.sin(48 * dt) * s;
-        recoilY += -recoilAmpY * spring;
-        recoilRoll += recoilRollRad * spring;
-      }
+      const rec = recoilEval(safeT, imp.t, {
+        amplitude: imp.strength ?? 1.0,
+        decay: imp.decay ?? 10.0,
+        freq: imp.freq ?? 48.0,
+        chromaPeak: imp.chromaPeak ?? 0.011,
+        duration: 1.25,
+      });
+      recoilY += rec.offset * -recoilAmpY;
+      recoilRoll += rec.offset * recoilRollRad;
+      chroma = Math.max(chroma, rec.chroma);
     }
 
-    // Layered deterministic handheld breathing (±0.2 deg at 0.35 Hz & 0.57 Hz)
+    // Layered deterministic handheld breathing (Â±0.2 deg at 0.35 Hz & 0.57 Hz)
     const maxBreathRad = (0.2 * Math.PI) / 180;
     const breathPitch =
       maxBreathRad *
@@ -197,6 +199,7 @@ export function createCameraRig(camera, config = {}) {
       position: camera.position,
       lookAt: currentLookAt,
       fov: camera.fov,
+      chroma,
     };
   }
 

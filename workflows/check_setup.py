@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,22 +18,39 @@ EXPECTED = {
     "init_episode", "generate_voice_and_captions", "resize_media", "build_3d_asset",
     "visual_preflight", "audit_3d_scene", "audit_audio", "hyperframes_check",
     "hyperframes_snapshot", "hyperframes_render", "verify_and_preview",
+    "patch_segment", "export_publish_bundle",
 }
 
 
 def check_voice():
-    base = ROOT / "tools/kokoro"
-    exe = base / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    subprocess.run([str(exe), "-c", "import kokoro_onnx, numpy"], check=True)
-    files = {
-        "kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
-        "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-    }
-    for name, expected in files.items():
-        with (base / name).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                raise SystemExit(f"Unexpected SHA-256 for {name}. Check the model release in README.md.")
-    print("Kokoro imports and model checksums OK")
+    exe = ROOT / ".venv-chatterbox" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not exe.is_file():
+        raise SystemExit(
+            f"Chatterbox runtime not found at {exe}. Install Python 3.11 + "
+            "tools/chatterbox/requirements.txt into .venv-chatterbox (see README.md)."
+        )
+    probe = "\n".join(
+        [
+            "import importlib.metadata as md, huggingface_hub, perth, soundfile, torch",
+            "from chatterbox.tts import ChatterboxTTS",
+            "from chatterbox.tts_turbo import ChatterboxTurboTTS",
+            "from faster_whisper import WhisperModel",
+            "if not torch.cuda.is_available():",
+            "    raise SystemExit('CUDA is not available in .venv-chatterbox')",
+            "perth.PerthImplicitWatermarker()",
+            "for fn in ('ve.safetensors','t3_cfg.safetensors','s3gen.safetensors','tokenizer.json','conds.pt'):",
+            "    huggingface_hub.hf_hub_download('ResembleAI/chatterbox', fn, local_files_only=True)",
+            "for fn in ('config.json','model.bin','tokenizer.json','vocabulary.txt'):",
+            "    huggingface_hub.hf_hub_download('Systran/faster-whisper-small.en', fn, local_files_only=True)",
+            "turbo_ok = True",
+            "try:",
+            "    huggingface_hub.snapshot_download('ResembleAI/chatterbox-turbo', allow_patterns=['*.safetensors','*.json','*.txt','*.pt','*.model'], local_files_only=True)",
+            "except Exception:",
+            "    turbo_ok = False",
+            "print(f\"Chatterbox CUDA + Base + Whisper small.en OK (chatterbox-tts {md.version('chatterbox-tts')}, {torch.cuda.get_device_name(0)}, turbo={'cached' if turbo_ok else 'not-cached'})\")",
+        ]
+    )
+    subprocess.run([str(exe), "-B", "-c", probe], check=True)
 
 
 async def check(slug: str | None):
@@ -77,7 +93,7 @@ async def check(slug: str | None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--voice", action="store_true", help="Check Kokoro and the two local model hashes")
+    parser.add_argument("--voice", action="store_true", help="Check Chatterbox CUDA runtime, Base/Whisper models, and Perth compatibility")
     parser.add_argument("--init", metavar="SLUG", help="Create a new local project using MCP init_episode")
     args = parser.parse_args()
     if args.voice:

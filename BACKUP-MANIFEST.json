@@ -1,20 +1,20 @@
 {
-  "captured": "2026-12-17",
+  "captured": "2026-12-20",
   "files": [
     {
       "path": ".agents/skills/motionlab-3d-asset-associate/SKILL.md",
-      "bytes": 3274,
-      "sha256": "109a1b143e057a42d3436f821bcfff77d2c5af9b0123d27d0a1bf643f463dce7"
+      "bytes": 3000,
+      "sha256": "d98bccbaf8b6f923aa8c4ec06c93898a57af05368b273026d80039f4cc3aadd0"
     },
     {
       "path": ".agents/skills/motionlab-3d-asset-associate/references/blender-rtx-render.md",
-      "bytes": 1615,
-      "sha256": "d6b8142671be007b32af07ac3f8d8bdd1502adaebd4a68b760201309ebfd22ca"
+      "bytes": 2400,
+      "sha256": "03f1e7c7d40520af610163a9d5ff4fa09bb76e0f8ff074a14b18b80e07b56a5d"
     },
     {
       "path": ".agents/skills/motionlab-audio-voice/SKILL.md",
-      "bytes": 5770,
-      "sha256": "c080287898b73be2b1c932aef550fa83feda0a1cd3a569a04ae13245f5ac9287"
+      "bytes": 4536,
+      "sha256": "1760b2be550bfa70ca968f44853a0dedfd7a8e31fdf0a8c4ea07e3af2bf07aeb"
     },
     {
       "path": ".agents/skills/motionlab-audio-voice/references/sound-palettes.md",
@@ -28,8 +28,8 @@
     },
     {
       "path": ".agents/skills/motionlab-director/SKILL.md",
-      "bytes": 6532,
-      "sha256": "b97fd9608a1f7eb3dded7fbf2f341c86a46b430c55b33abcdfbf2f97d68a2788"
+      "bytes": 4335,
+      "sha256": "e7af170f27f67525bf756e9aea68bd0a48f87b71cdcaed9aead12d5c0b3b935d"
     },
     {
       "path": ".agents/skills/motionlab-director/agents/openai.yaml",
@@ -38,18 +38,18 @@
     },
     {
       "path": ".agents/skills/motionlab-hyperframes/SKILL.md",
-      "bytes": 7394,
-      "sha256": "67b0c13cb475998c4131a277ff574c00682262979120c5ecfc595ca90fcf75e8"
+      "bytes": 8159,
+      "sha256": "b98d788c33a2dcc5f320f81ee1a8c4fbfae0ee85d34106b4d3a62ebabb352ecb"
     },
     {
       "path": ".agents/skills/motionlab-hyperframes/references/patterns.md",
-      "bytes": 9339,
-      "sha256": "ec5433c363519e72cd60c959962aec4ec52856817964dfca4df6935a8f50fe48"
+      "bytes": 9828,
+      "sha256": "1341744c53cf664076b85be38955fd09a9c4f7c7a9aee4b31f852f7912444d22"
     },
     {
       "path": ".agents/skills/motionlab-hyperframes/scripts/build_captions_html.py",
-      "bytes": 12738,
-      "sha256": "b228fee7182b252b58ac8f455a01c59575f5a179b34bf2469d7555bc92e05ac4"
+      "bytes": 14465,
+      "sha256": "1bc93953c9fc17a2a73127bab4741d4e311e606f78be67da8cc04a785f59632d"
     },
     {
       "path": ".agents/skills/motionlab-research-media/SKILL.md",
@@ -62,9 +62,14 @@
       "sha256": "ea08b0c073768237ade2aa05c28c5e3bc398244ef2c2c1ad4d905f9a961c9b71"
     },
     {
+      "path": ".agents/skills/video-scriptwriting/IG.md",
+      "bytes": 6604,
+      "sha256": "6a5756eb2cd418637eb6ba61ba3bbde591aa16cc38fc8e02ba4c26f89ac617e0"
+    },
+    {
       "path": ".agents/skills/video-scriptwriting/SKILL.md",
-      "bytes": 7383,
-      "sha256": "d786aa714bbd066d1c5c55c76aab5c34ea22a6beb76ea9c5942f1fc541bd2bea"
+      "bytes": 7610,
+      "sha256": "f4b2b27a8566676110663eb536317fcef44be7879541a142f625208e32ab3d59"
     },
     {
       "path": ".gitattributes",
@@ -73,8 +78,8 @@
     },
     {
       "path": ".gitignore",
-      "bytes": 508,
-      "sha256": "1bed8515df42db1052076eadf1e3c21cab363f38d775c0bb38a853e56026aaec"
+      "bytes": 695,
+      "sha256": "503f134c2fb602797f2b755dbb6bc7b9e810e80b31e6ae2f787eb1d395de7431"
     },
     {
       "path": ".rgignore",
@@ -83,18 +88,18 @@
     },
     {
       "path": "AGENTS.md",
-      "bytes": 9490,
-      "sha256": "a36b7ebc7e95cdf96152dcf75e66c0260a15cf3f3c00d59fae97ed708d655b7e"
+      "bytes": 9528,
+      "sha256": "d63755e9867a60c2a9b2a1b0c2fd4eb59b570eb698208225f49ad68fd896acaf"
     },
     {
       "path": "README.md",
-      "bytes": 15964,
-      "sha256": "10d432c2c1fcea9b683c8c1927453e60e4ec2a30a22640df4393c100a8bb99dc"
+      "bytes": 18976,
+      "sha256": "0ca10045539d5aa6094dc5605c47f4b7c48a260c36e144a9bd661c57cfc163fa"
     },
     {
       "path": "SOURCES.md",
-      "bytes": 1611,
-      "sha256": "085276e9ed261cc51af9c5b71d3ad2aee13a96b9850e1c5ff5d4e6fbd7c13f5d"
+      "bytes": 1794,
+      "sha256": "048d8a7578d40a590a9d675de7a09ae841b7702b3a517cb1c63561e16af3ea69"
     },
     {
       "path": "UPSTREAMS.json",
@@ -102,9 +107,44 @@
       "sha256": "353456dd7e8ec9fca5babd90e9b4f1b0a85942c467dd178338a42eb2fdfc5ee3"
     },
     {
+      "path": "assets/sets/aloof_desk/aloof_desk.blend",
+      "bytes": 311928,
+      "sha256": "3f5b83a1a4530ec102dd7ee6c36334abdade8c4c3a0ef2a96bd5d55406ce6e10"
+    },
+    {
+      "path": "assets/sets/aloof_desk/aloof_desk.glb",
+      "bytes": 1181540,
+      "sha256": "20a14861339868c8ae67c3a022cc9c933240d1a88e6bbf6ee9d37656dac01562"
+    },
+    {
+      "path": "assets/sets/aloof_desk/aloof_desk_lightmap.png",
+      "bytes": 3590145,
+      "sha256": "a854ba0f77edc47e5fbe022442cfce39e688d99b8c90e542b3459f26b0255f59"
+    },
+    {
+      "path": "assets/sets/aloof_desk/anchors.json",
+      "bytes": 3605,
+      "sha256": "76e8f3c421a043c0d2aed6722ecf4dc82611bc2baeeb964d8e513896944adbf0"
+    },
+    {
       "path": "assets/sfx/CREDITS.md",
       "bytes": 444,
       "sha256": "06cae9e092ff30748c6209c256bc9fd6d9485b39f608b729da94183943d24e6d"
+    },
+    {
+      "path": "assets/sfx/beds/aeroplane_drone.wav",
+      "bytes": 1226796,
+      "sha256": "a46b88a07a06113365010c3860e3abff7ad3fad7c267cdd04ce69ae0e31e7f7a"
+    },
+    {
+      "path": "assets/sfx/beds/ambient_wind.wav",
+      "bytes": 1518232,
+      "sha256": "1baa0f00560002d23b84d8cc2e521ac88fa691a4f0b5c43dd9f8bd83b663cb71"
+    },
+    {
+      "path": "assets/sfx/beds/clock_ticking.wav",
+      "bytes": 705644,
+      "sha256": "7b7078c0ace303a16a468f5f3a6ebadbcf2d503e697de769c25b9264ecfe0d6e"
     },
     {
       "path": "assets/sfx/fan_interval.wav",
@@ -112,9 +152,89 @@
       "sha256": "4c0287ffdad82a7001403c82ab77e2a04475fb30c9919938b311f644f429c531"
     },
     {
+      "path": "assets/sfx/impacts/door_clunk.wav",
+      "bytes": 100396,
+      "sha256": "26d2a425f80b188521e01d95fdd58c71d7557202609e99f8ea611ff69220aea6"
+    },
+    {
+      "path": "assets/sfx/impacts/harsh_thud.wav",
+      "bytes": 89644,
+      "sha256": "cb41d9f9d3462f723a6e4fd7595de19dc2dc9510964685dd6f06640f95d14b45"
+    },
+    {
+      "path": "assets/sfx/impacts/impact_heavy_dull.wav",
+      "bytes": 73772,
+      "sha256": "cb54c0d98c1e9b3a8e396ea1418dcade322abb091fd1a97a778a4f86567cc106"
+    },
+    {
+      "path": "assets/sfx/impacts/industrial_door_close.wav",
+      "bytes": 143404,
+      "sha256": "5dd7b84223e04943e642b06aeed72e0065c3798712f05ebf4594d1651f8bd052"
+    },
+    {
       "path": "assets/sfx/lightclunk1.wav",
       "bytes": 32812,
       "sha256": "d5a2aa8764c02924f6ed6fbaad0c650ab2d57ec57a626cee9e6645f941dbc8fa"
+    },
+    {
+      "path": "assets/sfx/manifest.json",
+      "bytes": 3009,
+      "sha256": "f7395de8a7b615df73e6322cb80477a545f55e1f409d284e5fc36a6fa064b97a"
+    },
+    {
+      "path": "assets/sfx/metal.wav",
+      "bytes": 604874,
+      "sha256": "ee9862b56ffb7a2ee323f1cd733184de1e7d4b42fc69c92de3f0871deebf51ac"
+    },
+    {
+      "path": "assets/sfx/risers/hydraulic_up.wav",
+      "bytes": 198700,
+      "sha256": "ce5774f75c26c1b343591475d5e5ae5d91a9fecd680fe1aff798a86c6c769e6a"
+    },
+    {
+      "path": "assets/sfx/risers/stone_rumble.wav",
+      "bytes": 127020,
+      "sha256": "19e315e628d0bf3d0ba1cd9bdc3ace9a9c9a961b1538c6ee758f0090e12432d4"
+    },
+    {
+      "path": "assets/sfx/tactile/clock_tick_only.wav",
+      "bytes": 165932,
+      "sha256": "cd941c1b15d8332e1b5eb15fb587ed8a5f6cea3e150c610e959fc8c9d1c10e09"
+    },
+    {
+      "path": "assets/sfx/tactile/metal_blunt_tap.wav",
+      "bytes": 73772,
+      "sha256": "b7b14e18970b22f933d85d67605356e46f1f6ae3adab81a90fc78d407b4ab79e"
+    },
+    {
+      "path": "assets/sfx/tactile/page_turn.wav",
+      "bytes": 159788,
+      "sha256": "c8ceca6bfe4fb524ebe289f24c049809947a9b73e9e96a428c5cfca987bcdb97"
+    },
+    {
+      "path": "assets/sfx/tactile/slide_and_click.wav",
+      "bytes": 143404,
+      "sha256": "5e9421f87efee1c084ebc4bb354bc06bd1bddcad4d532567747edad76aef4a52"
+    },
+    {
+      "path": "assets/sfx/tactile/socket_switch_on.wav",
+      "bytes": 28716,
+      "sha256": "c5b2e8cb7a50ed4c9e0d25a011d89f7ab1357fd8e87d688c3996aefa49ac96e2"
+    },
+    {
+      "path": "assets/sfx/tactile/synth_confirmation.wav",
+      "bytes": 445868,
+      "sha256": "09761e890ddae3ae92e6d157394770e9d64bc08ac6949072551959731975e81f"
+    },
+    {
+      "path": "assets/sfx/tactile/white_noise_short.wav",
+      "bytes": 191824,
+      "sha256": "e4a92e272a7204fbaf182b5e2c529d364f6a2fcf4174696648053a0ccf631aaf"
+    },
+    {
+      "path": "assets/sfx/tactile/wood_small_hollow.wav",
+      "bytes": 79916,
+      "sha256": "7047a16bf2241c905c0779472055851bb651918b26f88f83a7b68ed989eb94c9"
     },
     {
       "path": "assets/sfx/tick.wav",
@@ -132,9 +252,64 @@
       "sha256": "01a82b91588d7ebea3b853193681786f78410d291827bf68e7d8b6437dc27d12"
     },
     {
+      "path": "assets/sfx/whooshes/sweep_quick_1.wav",
+      "bytes": 110636,
+      "sha256": "7bbf1300d3a542c8bd1f4caa2139d59087eb66ac5205b236569dcf5c41aa1538"
+    },
+    {
+      "path": "assets/sfx/whooshes/whoosh_1.wav",
+      "bytes": 57388,
+      "sha256": "a5c147611caa5fb2ffd41ebe199cacce7817b00f59d4e1f1107447112b258e9a"
+    },
+    {
+      "path": "assets/sfx/whooshes/whoosh_2.wav",
+      "bytes": 135212,
+      "sha256": "d1c4b6c37c5000743d3efa99d8d607728ee7a1d6e8a88e0a5aede5ae4ac01aa7"
+    },
+    {
+      "path": "assets/textures/earth_2k.jpg",
+      "bytes": 381760,
+      "sha256": "1a9ea6e38429edffcf4b40c9be301388d305afd60cab85aef1a574325020aa23"
+    },
+    {
+      "path": "assets/textures/earth_mask_2k.png",
+      "bytes": 394365,
+      "sha256": "400d506f3f828838d4f586f6a05d64a0d059aa7d819d30619c1f4ed69234656d"
+    },
+    {
+      "path": "assets/voices/README.md",
+      "bytes": 598,
+      "sha256": "1d9c1104f4813a8b37536c82d159f5bba9a73d807f2f52f4cf693faf310aded5"
+    },
+    {
+      "path": "core/aeMotion.js",
+      "bytes": 28602,
+      "sha256": "bc43e1cc9cd8ddf7f6a8b9f781258c95545f625224c2f8b5f44bf3c237eb7f8c"
+    },
+    {
       "path": "core/cameraRig.js",
-      "bytes": 7267,
-      "sha256": "738bebd8591bad93cf1adfa1f5d757d81bb57092c1ed048cc7b9e719975764e6"
+      "bytes": 7474,
+      "sha256": "dbf6486ea71f061905ece6f57cbb1529f00b9549d040bf4abdaf2e02ebfb17dd"
+    },
+    {
+      "path": "core/cinemaPhysics.js",
+      "bytes": 4130,
+      "sha256": "995ba18a8f792d983db9820213c49411c3ad2466e873dd99e5a7fb8a036a43c1"
+    },
+    {
+      "path": "core/designSystem.css",
+      "bytes": 10820,
+      "sha256": "450b0cb457df999c0ed1f45cad263a5f4396237873c1ac18bd0cfecc12e785c8"
+    },
+    {
+      "path": "core/editorialLayouts.js",
+      "bytes": 10748,
+      "sha256": "f679f316f1cfe489bc8f09cf460d48bc02522dc721afc597bc00f916b86d6c06"
+    },
+    {
+      "path": "core/glslFinish.js",
+      "bytes": 14576,
+      "sha256": "1f0b6c42e1710363d1d2434c3eee273609dcb57af5fc9651640b4f59fa5b4097"
     },
     {
       "path": "core/kineticType.js",
@@ -142,9 +317,39 @@
       "sha256": "20b5426772a1e8525c4ea05afed63f3fc301c557d87eb1e19d39c9ee51b9d2e0"
     },
     {
+      "path": "core/poissonPlacement.js",
+      "bytes": 8959,
+      "sha256": "2a29b480a8846aed022032fdb8c4c3fc6daeff9ac24feeef35a0ca7054f3905e"
+    },
+    {
+      "path": "core/storytelling3d.js",
+      "bytes": 28355,
+      "sha256": "f94b3081fb017d61bd22028c8078cea8cb3fee0e138680c0b54e6f7c65ed7468"
+    },
+    {
       "path": "core/studioStage.js",
-      "bytes": 10450,
-      "sha256": "bb7c007392f1472d3d7982fabe43a2e5cb13cf76b7e6a3277e26a18a5b691533"
+      "bytes": 13634,
+      "sha256": "5dbb2f113eccddca002865474bbe9a29847e28666cce649f5a22173784ca6b3c"
+    },
+    {
+      "path": "core/sync-three.mjs",
+      "bytes": 2465,
+      "sha256": "cb7d6b16ceddbfcbed5ad15eb6d4639c51ad486e6824a196b4eeab662d109131"
+    },
+    {
+      "path": "core/vendor/.gitignore",
+      "bytes": 9,
+      "sha256": "39dca23f4c02fcaa1fb071396a9868738f97a72e5b8538c695b6657285c315d1"
+    },
+    {
+      "path": "core/visualRefinement.js",
+      "bytes": 6568,
+      "sha256": "839f93fd3190ddc52e32c477de2407c370c209a789377bddfc2d8a9daf7bcea4"
+    },
+    {
+      "path": "docs/AE-MOTION.md",
+      "bytes": 4210,
+      "sha256": "bd4ca1dbb3778167cdd42a5fcb11abc2fcab9e3472ebe28e9a7768f11a5de709"
     },
     {
       "path": "docs/BACKUP-VERIFICATION.md",
@@ -158,13 +363,33 @@
     },
     {
       "path": "docs/GEMINI-ENGINE-SOP.md",
-      "bytes": 13080,
-      "sha256": "0794939bb8dc7605e17bf307036b7d1f5c622fb16bcd0af811e52b7476162de7"
+      "bytes": 12939,
+      "sha256": "54b8bf61326be64c0edb30ac75922004d35e92cf3599d0b058928af99cf5d37e"
+    },
+    {
+      "path": "docs/IG-CONTENT-STRATEGY.md",
+      "bytes": 7985,
+      "sha256": "8f8cd37821da5d50c1045feab563c68c3f9a7cf71550436989edfcc41199fbcd"
+    },
+    {
+      "path": "docs/MOTIONLAB-2.0-IMPLEMENTATION-PLAN.md",
+      "bytes": 37773,
+      "sha256": "4b730df9303425a657a50bf9e315bb4d7aa2be9cd7fe9d84893512f78f3ad760"
     },
     {
       "path": "docs/The Hook Book.md",
       "bytes": 39398,
       "sha256": "30118bb3cfdc4e2cb2a735880a4c32fd4cc9ee2bd49954d5c117ec0402a14c75"
+    },
+    {
+      "path": "docs/The Hook Book.pdf",
+      "bytes": 221990,
+      "sha256": "732f0c8c2944bb4e491600919b2e9bfe8a361b95cf2750e726cdf1cab4600315"
+    },
+    {
+      "path": "docs/VISUAL-REFINEMENT.md",
+      "bytes": 23397,
+      "sha256": "e54ef7199c8f257ca5656b8801c4c24440e978012bfc89cd10ec7afc834444f0"
     },
     {
       "path": "docs/style-library/boards/cartoon-and-anime.jpg",
@@ -233,13 +458,13 @@
     },
     {
       "path": "package-lock.json",
-      "bytes": 63096,
-      "sha256": "36c0a3fcdb50010d6c39871c52eac5a34ad41709e087fe08f0be3935c6e8ae86"
+      "bytes": 63434,
+      "sha256": "b0c2e4ad90d83be66707ac4936222970f5d7c454d1fad66e8bb9c8654f97528f"
     },
     {
       "path": "package.json",
-      "bytes": 194,
-      "sha256": "691207a4e6adebd7a144da71d974e2b6e0dcdaa4f033d3a38161f25d679944dc"
+      "bytes": 325,
+      "sha256": "771c71bd7b8eb9e071a44cbb7564554d579ad0a647e880d969a45e8a739a7220"
     },
     {
       "path": "requirements-elevenlabs.txt",
@@ -253,8 +478,8 @@
     },
     {
       "path": "setup.cmd",
-      "bytes": 3121,
-      "sha256": "d73f059a7996f1db410f78152d8739f2c557ce65057cde7baf443a435ea4a633"
+      "bytes": 2916,
+      "sha256": "3d803e142d64ca752567c2728d372fd5ca280798a4a128e75bc1ce24104aacef"
     },
     {
       "path": "skills/lemo-opuscar-codex/SKILL.md",
@@ -278,13 +503,73 @@
     },
     {
       "path": "templates/production-plan.json",
-      "bytes": 280,
-      "sha256": "959689147f0351e4841c29b70af32608bc19800579d1cf8ed3014108d7f02d71"
+      "bytes": 343,
+      "sha256": "5b75131f56acf56a749f022b86d046bba6411dd49f7618e902e296f85858867c"
+    },
+    {
+      "path": "templates/starter_index.html",
+      "bytes": 3003,
+      "sha256": "46e79950fde8b17d4e5d190d7ce3bc5a74d1b8c2b6a6830c61088cf9a35a0ae6"
+    },
+    {
+      "path": "templates/starter_scene_2d.html",
+      "bytes": 2462,
+      "sha256": "7e51b1ae12a4ecc9ef9f874892668da9a5511e73a8deb20aa84584a7c821ba41"
+    },
+    {
+      "path": "templates/starter_scene_3d.html",
+      "bytes": 4148,
+      "sha256": "c5133d351237b52313e348e577c256001e57da422a1bb81454cc4419123d4121"
+    },
+    {
+      "path": "templates/starter_sound.py",
+      "bytes": 4406,
+      "sha256": "07a023c9039235f475644001be0dbea019046ace861fa4064c33ee1b9cd69041"
+    },
+    {
+      "path": "tests/ae-motion.test.mjs",
+      "bytes": 5740,
+      "sha256": "09917f2344706ffbdce179cbb5b4b828c393ec5c6a525ebe6ec759ea7344fdf2"
+    },
+    {
+      "path": "tests/test_audit_3d_uv.py",
+      "bytes": 24085,
+      "sha256": "db5a8d2a21d61922b471d44ffbe07b846ec6c4d0fcd6e4fa3f074c5698e5e76f"
+    },
+    {
+      "path": "tests/test_chatterbox_narration.py",
+      "bytes": 16792,
+      "sha256": "343d8adf4cc2ad8e6279a147ffabbb7260be5ebfd0c4bab8a00c05217f0b7067"
+    },
+    {
+      "path": "tests/test_engine_workflow.py",
+      "bytes": 8154,
+      "sha256": "47ca3bd8e0a2f8efce67b426c1feb9f86cb44e8767146c6fe2315a7fd6224c90"
+    },
+    {
+      "path": "tests/test_placement_provisioning.py",
+      "bytes": 1897,
+      "sha256": "bf204a39e924ee62094305a3465e29c1d6bc7fd90f1a5c9adb6ef57ed888681f"
+    },
+    {
+      "path": "tests/test_poisson_placement.mjs",
+      "bytes": 9043,
+      "sha256": "c53e1fb0e10d91a407e030ba921b758700b56932b50bbf86a74f3c22290812c6"
+    },
+    {
+      "path": "tests/test_s2_starter.py",
+      "bytes": 22971,
+      "sha256": "2d19258ae1efd8f9193893925ed63a6e7df75636c2e9f9e8f867fd71f29e5039"
+    },
+    {
+      "path": "tools/analyze_beats.py",
+      "bytes": 2040,
+      "sha256": "fbddebf289f1ed3b04974a75c7f4133b0b4fcc08213c28d8be374d8a2fe936d4"
     },
     {
       "path": "tools/asset_cache.py",
-      "bytes": 4474,
-      "sha256": "8fd8d0a7d1d29ce9257f7a3822bcda980818e0e7e86c2355877623ec68d3a3e2"
+      "bytes": 4487,
+      "sha256": "20abd221495782fbe25da77ca08685e2f8fc5ce2152bb9a2ed6ef4d48580c511"
     },
     {
       "path": "tools/audio_mix.py",
@@ -293,13 +578,28 @@
     },
     {
       "path": "tools/blender_eevee.py",
-      "bytes": 18398,
-      "sha256": "7801dceceeea94ef43c7af1f2abf9ab9f5cc0db798715c2a2eb8299ff2f996b2"
+      "bytes": 21763,
+      "sha256": "c2cd437ff8b052c8c821db66beb96f8c9e2b310fb32a27df147d790eddfa2434"
+    },
+    {
+      "path": "tools/build_aloof_desk.py",
+      "bytes": 71209,
+      "sha256": "bf5f4d7a121de4dea30dc461be871f6696ef0efecdaa73b7fd295c6ee8fd9984"
+    },
+    {
+      "path": "tools/chatterbox/requirements.txt",
+      "bytes": 241,
+      "sha256": "4708a7374a628be49293a5a20145c9346c0198697e1822f73044fd4b658728fd"
+    },
+    {
+      "path": "tools/compare_refinement.py",
+      "bytes": 7528,
+      "sha256": "94e21e6d5e59843efebe57846fba71e3b5ac956654c26c51494f839cb037f4dc"
     },
     {
       "path": "tools/determinism_check.py",
-      "bytes": 5416,
-      "sha256": "a2eef749b4c5e2f9006fa4869b5700c24cb3b97c4d11335bcd3076e5f699a91e"
+      "bytes": 5558,
+      "sha256": "15efd867b2c697c03ae424bc9bc6914c5c96cdef5e4eaa5cb4a012b116b1ff06"
     },
     {
       "path": "tools/elevenlabs_voice.py",
@@ -308,23 +608,33 @@
     },
     {
       "path": "tools/engine_router.py",
-      "bytes": 5227,
-      "sha256": "c4747bf67f2cccc286edbd1d2f4075306452a1c20dbb25f9511f985f11fb6bbe"
+      "bytes": 7289,
+      "sha256": "19ed36cd812bd2a96da0c99d679d1260dd35e8871f32d39aaae026a235c304f1"
+    },
+    {
+      "path": "tools/fetch_earth_assets.py",
+      "bytes": 3298,
+      "sha256": "2c307f5de1f388a832194dc48364b4e9f18141a9304c0af86dee22b180950d6c"
     },
     {
       "path": "tools/hw_profile.py",
-      "bytes": 16291,
-      "sha256": "8fafc04141f482e633734643ca8e8b34ce445cea1e149c0d35c9f11b11eff9db"
+      "bytes": 16101,
+      "sha256": "525db6635a7d4eacaaf9a1fbc8d92aa284a022a67354dc9e64b53df0533da462"
+    },
+    {
+      "path": "tools/hyperframes_runtime.py",
+      "bytes": 16629,
+      "sha256": "a171173b98c4306ee95436ca83df31f710c1c6162b535e6279ddf3201725c4a9"
     },
     {
       "path": "tools/kokoro/make_captions.py",
-      "bytes": 5690,
-      "sha256": "a8afebbba02a866ed1fa1c23028699c657324ffbd903122e5b6984ea7c67819f"
+      "bytes": 474,
+      "sha256": "182e55ef348ce700e82a3b36b9b7265e096db9270fda7988914b0beb2e30328d"
     },
     {
       "path": "tools/kokoro/make_voice.py",
-      "bytes": 8250,
-      "sha256": "ccae0d63324487f53015aee5c2af097b5913e39336376e935b0e35585ca5989e"
+      "bytes": 2327,
+      "sha256": "130a04243e3b887e8721199049f5bdcbbb96927ec02dc11116b1c24eeb60383f"
     },
     {
       "path": "tools/kokoro/requirements.txt",
@@ -338,8 +648,23 @@
     },
     {
       "path": "tools/kokoro/text_norm.py",
-      "bytes": 15714,
-      "sha256": "ea5d90e422f25e5e0164e1e2210fe9a1baafb5625f0fa8d4eba325dcae01d597"
+      "bytes": 344,
+      "sha256": "f6bfa1ede2624d912e4a513800116316188d99a8d09d05546a445ecfed8403b4"
+    },
+    {
+      "path": "tools/make_captions.py",
+      "bytes": 5763,
+      "sha256": "89c8920808ba5d1623fac611d2fe5c815b09c1f49891760cbf6c5cf6df38a49e"
+    },
+    {
+      "path": "tools/make_voice.py",
+      "bytes": 11577,
+      "sha256": "dc62b561cab80ec9b3b2f9e5e1f7f3ebf9eaec85284554caec6c8521fc03d44c"
+    },
+    {
+      "path": "tools/mix_audio.py",
+      "bytes": 13313,
+      "sha256": "ec99a731b2b38149a87655d1ee173811c10edb774961cc414c44ae4a6a5a2a93"
     },
     {
       "path": "tools/music_sfx.py",
@@ -348,13 +673,33 @@
     },
     {
       "path": "tools/patch_segment.py",
-      "bytes": 10684,
-      "sha256": "aed370aa768f9cdb42a67756450d878b7cebcfc9cd1ce7c586c4fff32b5edb6c"
+      "bytes": 10069,
+      "sha256": "23e8ca2759de3c4d943ade05656992b3f6f597bb9b26c413201b74b3d5733fd5"
+    },
+    {
+      "path": "tools/publish_bundle.py",
+      "bytes": 25683,
+      "sha256": "c7a80eaa5ba3ff0110881f6b5d8e980b8ee88781cb032b2f59dd2ebdebab10ec"
+    },
+    {
+      "path": "tools/text_norm.py",
+      "bytes": 15725,
+      "sha256": "9512f9b3ecff85f35d1b8da06cbb9f61bbd2d26c750d4b8b72ffb4fc98407c43"
+    },
+    {
+      "path": "tools/tts_chatterbox_worker.py",
+      "bytes": 12418,
+      "sha256": "9f5bd971dac68806419e42ae8a02cdbc2038e8db4b758ee5a6f3aed1eac7996a"
     },
     {
       "path": "tools/visual_preflight.py",
-      "bytes": 22010,
-      "sha256": "b4dbf12caf8aa6d0bd4bfcfaa2339a7caa19c85cacea0b553a47985620e7405e"
+      "bytes": 22394,
+      "sha256": "04b404975b4d768432184b49dd0b709339b97751f599db16cc8d6bff696a54e7"
+    },
+    {
+      "path": "tools/voice_mastering.py",
+      "bytes": 1101,
+      "sha256": "664617fe86ae169e17d9d6fbc31ec4a35a8edbcd5e2d9a4327306789174cdc88"
     },
     {
       "path": "vendor/lemo-opuscar/.claude-plugin/marketplace.json",
@@ -2148,8 +2493,8 @@
     },
     {
       "path": "workflows/audits/audit_3d_scene.py",
-      "bytes": 15638,
-      "sha256": "cd355b5c78a201f22e176503c22c79b1b8d01da86e88de465b7a92a246704ddc"
+      "bytes": 27845,
+      "sha256": "a775a09bddec70126fde36169969a899d71e043c40d77da03751087ca9519b26"
     },
     {
       "path": "workflows/audits/audit_audio.py",
@@ -2163,18 +2508,18 @@
     },
     {
       "path": "workflows/check_setup.py",
-      "bytes": 3798,
-      "sha256": "7d694f45f6a254280fcc32bc0713799005e91d0f351ddd79770dd62119d9f5b1"
+      "bytes": 4921,
+      "sha256": "293f0503f744d1c331663ef6820c148363a16377a267e0564b8776f9186f7a6b"
     },
     {
       "path": "workflows/mcp_server.py",
-      "bytes": 19685,
-      "sha256": "b8558af023487a9c60361b22a5cd68b7502e97bdca73c42fc9bc8a2eecff3af4"
+      "bytes": 25049,
+      "sha256": "3dbfd3d46c73b6ed9447dd535daeaa08633023a5bf7b9590bbd340e6ae47aff9"
     },
     {
       "path": "workflows/sand3d/README.md",
-      "bytes": 2986,
-      "sha256": "af2cf5dfdec9ca514f5c566994f460b737df42a6e3c73052b0869b5c0b655cf2"
+      "bytes": 4014,
+      "sha256": "dc611251d849f648289e447f31e417afe73bc89faf483dc3b65268e8ee2aac09"
     },
     {
       "path": "workflows/sand3d/embed_glb.py",
